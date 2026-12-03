@@ -1,17 +1,22 @@
-// State machine: loading → standby → intro (power on, LCD flip, dive) → screen ⇄ eject.
-import { TAPES, CREATOR } from './tapes.js';
+// State machine:
+// loading → vf (the intro film through the viewfinder) → deck (camcorder, menu on its LCD)
+//   ⇄ moving ⇄ zoom (camera moved in: the film / pictures big; click the screen to move back out).
+// The #screen DOM is always pinned onto the 3D LCD, so a film keeps playing through every move.
+import { TAPES, SECTIONS, PICTURES, CREATOR } from './tapes.js';
 import { sfx, initAudio, setMuted, isMuted, tapeAudio } from './sfx.js';
 import { tween, ease, wait, clamp, fmtCounter } from './util.js';
 
-const BLUE = '#1834d8';
+const BLUE = '#0a44e4';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ICON = (n) => `<svg class="ic ic-${n}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const secOf = (t) => SECTIONS.find((s) => s.id === t.section) || {};
 
 const app = $('#app');
 const screenEl = $('#screen');
 const video = $('#tape');
+const vfVideo = $('#vf-video');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const touch = matchMedia('(hover: none)').matches;
 if (touch) document.documentElement.classList.add('touch');
@@ -35,6 +40,8 @@ let state = 'loading';
 let page = null;
 let gestured = false;
 
+const setState = (s) => { state = s; app.dataset.state = s; };
+
 // ---------------- small UI helpers ----------------
 for (const bar of $$('.ldr-bar')) bar.innerHTML = '<i></i>'.repeat(12);
 const setBar = (el, p) => $$('i', el).forEach((i, k) => i.classList.toggle('on', k < Math.round(p * 12)));
@@ -42,17 +49,13 @@ const osdMode = (icon, text) => { $('#o-mode').innerHTML = (icon ? ICON(icon) : 
 const fmtShort = (s) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
 const setHash = (h) => history.replaceState(null, '', h ? '#/' + h : location.pathname + location.search);
 
+const contactLinks = () => [
+  ...(CREATOR.email ? [{ label: 'MAIL', value: CREATOR.email.toUpperCase(), href: 'mailto:' + CREATOR.email }] : []),
+  ...CREATOR.contact,
+];
+const extAttr = (href) => (href.startsWith('http') ? ' target="_blank" rel="noopener"' : '');
+
 function fillCreator() {
-  const set = (k, v) => $$(`[data-creator="${k}"]`).forEach((el) => { el.textContent = v; });
-  set('name-video', `${CREATOR.name} — Video`);
-  set('caption', `${CREATOR.model} · Hi8 · ${CREATOR.roles} · ${CREATOR.city}`);
-  set('code', `${CREATOR.model} · ${CREATOR.since}–${new Date().getFullYear()}`);
-  set('monogram', CREATOR.monogram);
-  $('[data-creator="monogram"]').dataset.txt = CREATOR.monogram;
-  set('brand-video', `${CREATOR.brand} VIDEO`);
-  const mail = $('[data-creator="mail"]');
-  mail.href = 'mailto:' + CREATOR.email;
-  mail.textContent = CREATOR.email.toUpperCase();
   for (const el of $$('[data-legal-text]')) {
     el.replaceChildren(...CREATOR.legal[el.dataset.legalText].map((l) => Object.assign(document.createElement('p'), { textContent: l })));
   }
@@ -62,13 +65,11 @@ function fillCreator() {
       b.replaceWith(Object.assign(document.createElement('a'), { className: b.className, href: CREATOR.legalLinks[b.dataset.legal], textContent: b.textContent }));
     }
   }
-  $('.ident-lines').setAttribute('aria-hidden', 'true');
-  $('.ident-lines').after(Object.assign(document.createElement('p'), { className: 'sr-only', textContent: CREATOR.about.join(' ') }));
+  $('.about-cta').innerHTML = contactLinks().map((c) => `<a href="${esc(c.href)}"${extAttr(c.href)}>${esc(c.value)}</a>`).join(' · ');
 }
 
 function clock() {
   const d = new Date();
-  $('#berlin-clock').textContent = d.toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
   $('#o-date').textContent = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).replace(',', '').toUpperCase();
   $('#o-time').textContent = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' }).toUpperCase();
 }
@@ -88,7 +89,7 @@ function syncMute() {
   b.textContent = m ? 'SOUND OFF' : 'SOUND ON';
   b.setAttribute('aria-pressed', String(m));
   b.setAttribute('aria-label', m ? 'Sound is off. Turn sound on' : 'Sound is on. Turn sound off');
-  if (!tapeAud) video.muted = m || !(page === 'play' && mode === 'play');
+  if (!tapeAud) video.muted = m || mode !== 'play';
 }
 function toggleMute() { gesture(); setMuted(!isMuted()); syncMute(); sfx.tick(); }
 
@@ -100,9 +101,9 @@ function applyFx() {
 }
 function cycleFx() { fxIdx = (fxIdx + 1) % FX.length; store.set('fx', fxIdx); applyFx(); vhs?.glitch(140, 0.5); }
 
-// ---------------- OSD lists (menu / contact / about) ----------------
-// ▲▼ + OK, hover selects, click confirms. On touch: first tap previews, second tap confirms.
-function listCtl(ul, { onSelect, onActivate, twoTap = false }) {
+// ---------------- OSD lists ----------------
+// ▲▼ + OK, hover selects, click confirms.
+function listCtl(ul, { onSelect, onActivate } = {}) {
   const items = () => $$('.osd-item', ul);
   let sel = 0;
   function select(i, { focus = true, silent = false, force = false } = {}) {
@@ -124,60 +125,127 @@ function listCtl(ul, { onSelect, onActivate, twoTap = false }) {
   ul.addEventListener('click', (e) => {
     const b = e.target.closest('.osd-item');
     if (!b) return;
-    const i = items().indexOf(b);
-    if (twoTap && touch && i !== sel) { e.preventDefault(); select(i); return; }
-    select(i, { silent: true });
-    onActivate?.(b, i, e);
+    select(items().indexOf(b), { silent: true });
+    onActivate?.(b, items().indexOf(b), e);
   });
   return {
     select,
     move: (d) => select(sel + d),
-    setSel: (i) => { sel = i; },
     activate: () => items()[sel]?.click(),
     get sel() { return sel; },
   };
 }
 
-// ---------------- menu ----------------
-const menuEntries = [
-  ...TAPES.map((tape) => ({ kind: 'tape', tape })),
-  { kind: 'sep' },
-  { kind: 'go', page: 'about', label: 'ABOUT' },
-  { kind: 'go', page: 'contact', label: 'CONTACT' },
-  { kind: 'eject', label: 'EJECT' },
-];
-const menuButtons = menuEntries.filter((e) => e.kind !== 'sep');
+// ---------------- the LCD: the DOM screen pinned onto the 3D panel ----------------
+// projective map of the w×h element onto the screen quad (Heckbert's square-to-quad), as CSS matrix3d
+function quadMatrix(w, h, [[x0, y0], [x1, y1], [x2, y2], [x3, y3]]) {
+  const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3;
+  const dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+  const den = dx1 * dy2 - dx2 * dy1;
+  const g = (dx3 * dy2 - dx2 * dy3) / den, hh = (dx1 * dy3 - dx3 * dy1) / den;
+  const a = x1 - x0 + g * x1, b = x3 - x0 + hh * x3, d = y1 - y0 + g * y1, e = y3 - y0 + hh * y3;
+  return `matrix3d(${a / w},${d / w},0,${g / w},${b / h},${e / h},0,${hh / h},0,0,1,0,${x0},${y0},0,1)`;
+}
+let lcdW = 0;
+// every frame: follow the panel. relayout (at rest only): lay the element out at its on-screen size so text
+// rasterises crisp; during a move it just scales, so nothing re-flows and the canvas isn't cleared mid-flight
+function pinLCD(relayout = false) {
+  if (!cam) return;
+  const q = cam.screenQuad();
+  const w = relayout || !lcdW ? Math.max(160, Math.round((Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) + Math.hypot(q[2][0] - q[3][0], q[2][1] - q[3][1])) / 2)) : lcdW;
+  if (w !== lcdW) { // re-sizing the canvas clears it, so only when the size really changed
+    lcdW = w;
+    screenEl.style.width = lcdW + 'px';
+    screenEl.style.height = Math.round(lcdW * 9 / 16) + 'px';
+    vhs?.resize();
+  }
+  screenEl.style.transform = quadMatrix(lcdW, Math.round(lcdW * 9 / 16), q);
+}
+function layoutDeck() {
+  if (cam) cam.inset.bottom = Math.max(44, innerHeight * 0.07); // the legal line + sound chip live down there
+}
+window.addEventListener('resize', () => { layoutDeck(); cam?.resize(); if (state !== 'vf' && state !== 'loading') pinLCD(true); });
 
-function renderMenu() {
-  const ul = $('#menu-list');
-  const cur = `<span class="cur" aria-hidden="true">${ICON('play')}</span>`;
-  ul.innerHTML = menuEntries.map((e) => {
-    if (e.kind === 'sep') return '<li class="sep" aria-hidden="true"></li>';
-    if (e.kind === 'tape') {
-      const t = e.tape;
-      return `<li><button type="button" class="osd-item" aria-label="Tape ${esc(t.id)}: ${esc(t.title)}, ${esc(t.kind)}, ${t.year}">${cur}`
-        + `<span class="row"><span class="n">${esc(t.id)}</span><span class="t">${esc(t.title)}</span>`
-        + `<span class="k">${esc(t.kind)} ${t.year}</span><span class="d">SP ${fmtShort(t.dur)}</span></span></button></li>`;
-    }
-    return `<li><button type="button" class="osd-item">${cur}<span>${e.kind === 'eject' ? ICON('eject') + ' ' : ''}${e.label}</span></button></li>`;
+// ---------------- the menu (camcorder MENU page: icon column = sections, list = their films) ----------------
+let secIdx = 0;
+let items = [];
+const panel = $('#page-menu .m-panel');
+const setCol = (c) => { panel.dataset.col = c; };
+
+function renderIcons() {
+  $('#m-icons').innerHTML = SECTIONS.map((s) => `<li><button type="button" class="osd-item m-ic" aria-label="${esc(s.label)}">`
+    + `${s.icon === 'etc' ? '<span class="etc">ETC</span>' : ICON(s.icon)}</button></li>`).join('');
+}
+function sectionItems(s) {
+  if (s.id === 'pictures') return [{ kind: 'pics', label: 'MEMORY PLAY', val: `${PICTURES.length} PIC` }];
+  if (s.id === 'etc') {
+    const legal = ['impressum', 'datenschutz'].map((k) => (CREATOR.legalLinks
+      ? { kind: 'link', label: k.toUpperCase(), href: CREATOR.legalLinks[k] }
+      : { kind: 'legal', label: k.toUpperCase() }));
+    return [{ kind: 'about', label: 'ABOUT' }, ...contactLinks().map((c) => ({ kind: 'link', label: c.label, val: c.value, href: c.href })), ...legal];
+  }
+  return TAPES.filter((t) => t.section === s.id).map((t) => ({ kind: 'tape', tape: t, label: t.title, val: `${t.year}  ${fmtShort(t.dur)}` }));
+}
+function renderItems() {
+  const s = SECTIONS[secIdx];
+  $('#m-title').textContent = s.label;
+  items = [...sectionItems(s), { kind: 'ret', label: 'RETURN' }];
+  $('#m-items').innerHTML = items.map((it) => {
+    const now = it.tape && it.tape === current && live() ? ICON('play') : '';
+    const inner = `<span class="lbl">${it.kind === 'ret' ? ICON('ret') : ''}${now}${esc(it.label)}</span>${it.val ? `<span class="val">${esc(it.val)}</span>` : ''}`;
+    return it.href
+      ? `<li><a class="osd-item" href="${esc(it.href)}"${extAttr(it.href)}>${inner}</a></li>`
+      : `<li><button type="button" class="osd-item">${inner}</button></li>`;
   }).join('');
 }
 
+const icons = listCtl($('#m-icons'), {
+  onSelect: (b, i) => {
+    if (i === secIdx) return;
+    secIdx = i;
+    renderItems();
+    itemsCtl.select(0, { focus: false, silent: true, force: true });
+  },
+  onActivate: () => { setCol('items'); itemsCtl.select(itemsCtl.sel, { silent: true, force: true }); },
+});
+const itemsCtl = listCtl($('#m-items'), {
+  onSelect: (b, i) => preview(items[i]),
+  onActivate: (b, i) => {
+    const it = items[i];
+    if (!it) return;
+    if (it.kind === 'tape') { sfx.confirm(); play(it.tape); }
+    else if (it.kind === 'pics') { sfx.confirm(); openPictures(); }
+    else if (it.kind === 'about') { sfx.confirm(); setPage('about'); }
+    else if (it.kind === 'ret') { sfx.tick(); setCol('icons'); icons.select(secIdx, { silent: true, force: true }); }
+    else if (it.kind === 'legal') openLegal();
+    else sfx.confirm(); // links follow their href
+  },
+});
+$('#m-icons').addEventListener('mousemove', () => setCol('icons'));
+$('#m-items').addEventListener('mousemove', () => setCol('items'));
+
+// the LCD's background on the menu pages: the film that's running or previewing, else blue
+function lcdBackground(tint) {
+  const on = live() || !video.paused;
+  vhs?.setVideo(on);
+  vhs?.set('uTint', on ? tint : 1);
+}
+
+// the highlighted film plays behind the menu (muted loop). The film already running just keeps running;
+// highlighting another one replaces it.
 let previewTok = 0;
 let previewTimer = 0;
-let holdPreview = false; // while the OSD types itself in, the picture waits
+let holdPreview = false; // while the menu types itself in, the picture waits
+function stopPreview() { previewTok++; clearTimeout(previewTimer); }
 function preview(entry) {
-  clearTimeout(previewTimer);
-  if (holdPreview) return;
-  const tok = ++previewTok;
-  if (!entry || entry.kind !== 'tape') {
-    video.pause();
-    vhs?.setVideo(false);
-    vhs?.set('uTint', 1);
-    return;
-  }
-  previewTimer = setTimeout(async () => {
-    const t = entry.tape;
+  if (holdPreview || entry?.kind !== 'tape') return;
+  const t = entry.tape;
+  if ((t === current && live()) || (!live() && !video.paused && video.dataset.src === t.src)) return;
+  stopPreview();
+  const tok = previewTok;
+  previewTimer = setTimeout(async () => { // a beat, so arrowing through the list doesn't thrash the decoder
+    if (live()) { stopPlayback(); $('#m-items .ic-play')?.remove(); $('#page-menu .m-stby').textContent = 'STBY'; }
+    current = null;
     const ok = await loadVideo(t.src);
     if (!ok || tok !== previewTok || page !== 'menu') return;
     video.muted = true;
@@ -186,42 +254,30 @@ function preview(entry) {
     video.currentTime = t.dur * 0.3;
     await video.play().catch(() => {});
     if (tok !== previewTok || page !== 'menu') return;
+    vhs?.setFit('contain');
     vhs?.setVideo(true);
-    vhs?.set('uTint', 0.82);
+    vhs?.set('uTint', 0);
     vhs?.glitch(220, 0.8);
   }, 160);
 }
 
-const menu = listCtl($('#menu-list'), {
-  twoTap: true,
-  onSelect: (b, i) => preview(menuButtons[i]),
-  onActivate: (b, i) => {
-    const e = menuButtons[i];
-    sfx.confirm();
-    if (e.kind === 'tape') setPage('play', { tape: e.tape });
-    else if (e.kind === 'go') setPage(e.page);
-    else eject();
-  },
-});
-
 async function enterMenu(typeIn) {
-  osdMode('tape', 'PLAYER');
-  $('#o-count').textContent = '0:00:00';
   setHash('menu');
-  vhs?.setFit('cover');
-  vhs?.setVideo(false);
-  vhs?.set('uTint', 1);
+  lcdBackground(0);
+  $('#page-menu .m-stby').textContent = live() ? 'PLAY' : 'STBY';
+  renderItems();
   holdPreview = typeIn && !reduced;
-  menu.select(menu.sel, { silent: true, force: true });
+  icons.select(secIdx, { focus: false, silent: true, force: true });
+  itemsCtl.select(Math.min(itemsCtl.sel, items.length - 1), { focus: !touch && !typeIn, silent: true, force: true });
   if (!holdPreview) return;
-  // the OSD writes itself in, line by line, then the picture comes up behind it
-  const els = [$('#page-menu .osd-title'), ...$$('#menu-list li'), $('#page-menu .osd-legend')];
+  // the menu writes itself in, line by line
+  const els = [$('#m-title'), ...$$('#m-icons li'), ...$$('#m-items li'), $('#page-menu .m-end'), $('#page-menu .m-stby')];
   els.forEach((el) => { el.style.visibility = 'hidden'; });
-  for (const el of els) { el.style.visibility = ''; sfx.tick(); await wait(55); }
+  for (const el of els) { el.style.visibility = ''; sfx.tick(); await wait(40); }
   holdPreview = false;
   if (page !== 'menu') return;
-  $$('#menu-list .osd-item')[menu.sel]?.focus({ preventScroll: true }); // it was hidden while typing in
-  preview(menuButtons[menu.sel]);
+  if (state === 'deck' && !touch) $('#m-items .osd-item')[itemsCtl.sel]?.focus({ preventScroll: true });
+  preview(items[itemsCtl.sel]);
 }
 
 // ---------------- video loading ----------------
@@ -244,6 +300,35 @@ function loadVideo(src) {
   });
 }
 
+// ---------------- the camera move ----------------
+let zoomTok = 0;
+async function zoom(on) {
+  const tok = ++zoomTok;
+  setState('moving');
+  if (cam && !reduced) {
+    if (!(await cam.zoom(on ? 1 : 0)) || tok !== zoomTok) return;
+  } else {
+    cam?.jumpToDeck(on);
+    screenEl.classList.toggle('zoom', on);
+  }
+  setState(on ? 'zoom' : 'deck');
+  pinLCD(true);
+  if (on) poke();
+}
+// pick a film: it starts on the LCD while the camera moves in. The one already running just moves back in.
+function play(tape, { link = false } = {}) {
+  if (tape === current && live()) setPage('play', { resume: true });
+  else setPage('play', { tape, link });
+  zoom(true);
+}
+// click the screen: back out, the film keeps playing under the menu
+function toMenu() {
+  if (state !== 'zoom') return;
+  sfx.tick();
+  setPage('menu');
+  zoom(false);
+}
+
 // ---------------- play ----------------
 let playTok = 0;
 let mode = 'stop';
@@ -253,17 +338,16 @@ let idleTimer = 0;
 let counterOverride = null;
 let current = null;
 const transport = $('#page-play .transport');
+const transportModes = ['play', 'still', 'ff', 'rew'];
+const live = () => transportModes.includes(mode);
 
 async function playTape(tape, { link = false } = {}) {
-  const tok = ++playTok;
-  const alive = () => tok === playTok && page === 'play';
+  stopPlayback();
+  const tok = playTok;
+  const alive = () => tok === playTok;
   current = tape;
-  menu.setSel(TAPES.indexOf(tape)); // STOP lands back on the tape you were watching
   setHash('tape/' + tape.id);
   mode = 'load';
-  previewTok++;
-  clearTimeout(previewTimer);
-  video.pause();
   video.loop = false;
   video.muted = true;
   vhs?.settle();
@@ -276,23 +360,22 @@ async function playTape(tape, { link = false } = {}) {
   const lb = $('#page-play .loadbox');
   lb.hidden = false;
   $('#page-play .supertitle').hidden = true;
-  $('#press-play').hidden = true;
   transport.hidden = true;
   const ready = loadVideo(tape.src);
-  sfx.whir(1.1, 70);
   const bar = $('.ldr-bar', lb);
   setBar(bar, 0);
-  if (!reduced) for (let k = 1; k <= 12; k++) { await wait(70); if (!alive()) return; setBar(bar, k / 12); }
+  sfx.whir(0.9, 70);
+  if (!reduced) for (let k = 1; k <= 12; k++) { await wait(60); if (!alive()) return; setBar(bar, k / 12); }
   const ok = await ready;
   if (!alive()) return;
-  if (!ok) { lb.hidden = true; osdMode('stop', 'TAPE ERROR'); return; }
+  if (!ok) { lb.hidden = true; mode = 'stop'; osdMode('stop', 'TAPE ERROR'); return; }
   video.currentTime = 0;
   if (link && !gestured) {
     // deep link: sound needs one tap, so the deck waits like a loaded VCR
     lb.hidden = true;
     osdMode('pause', 'READY');
     const pp = $('#press-play');
-    pp.innerHTML = `${ICON('play')} PRESS PLAY<br><small>TAPE ${esc(tape.id)} · ${esc(tape.title)}</small>`;
+    pp.innerHTML = `${ICON('play')} PRESS PLAY<br><small>${esc(tape.title)}</small>`;
     pp.hidden = false;
     pp.focus();
     await new Promise((r) => pp.addEventListener('click', r, { once: true }));
@@ -311,7 +394,13 @@ async function playTape(tape, { link = false } = {}) {
   setMode('play');
   vhs?.lock(reduced);
   transport.hidden = false;
-  showSuper(tape);
+  if (page === 'play') showSuper(tape);
+}
+function resumePlay() {
+  setHash('tape/' + current.id);
+  lcdBackground(0);
+  transport.hidden = false;
+  setMode(mode);
 }
 
 function setMode(m) {
@@ -354,11 +443,11 @@ function setMode(m) {
   poke();
 }
 
-const transportModes = ['play', 'still', 'ff', 'rew'];
 function act(a) {
   if (a === 'fx') { sfx.tick(); return cycleFx(); }
-  if (a === 'stop') return stopToMenu();
-  if (!transportModes.includes(mode)) return;
+  if (a === 'menu') return toMenu();
+  if (a === 'stop') return stopAll();
+  if (!live()) return;
   sfx.tick();
   if (a === 'play') setMode(mode === 'play' ? 'still' : 'play');
   if (a === 'ff') setMode(mode === 'ff' ? 'play' : 'ff');
@@ -381,20 +470,18 @@ function stopPlayback() {
   $('#press-play').hidden = true;
   mode = 'stop';
 }
-
-async function stopToMenu() {
+// STOP: the film ends, back out to a blue menu
+function stopAll() {
   stopPlayback();
-  const tok = playTok;
-  osdMode('stop', 'STOP');
+  current = null;
   sfx.clunk();
   vhs?.setVideo(false);
   vhs?.set('uTint', 1);
-  await wait(380);
-  if (tok === playTok && page === 'play') setPage('menu');
+  if (state === 'zoom') { setPage('menu'); zoom(false); } else if (page === 'menu') enterMenu(false);
 }
 
-// end of tape: the deck rewinds itself, counter racing back to zero
-async function rewindToMenu() {
+// end of tape: the deck rewinds itself, counter racing back to zero, then stops
+async function rewindToStop() {
   const tok = ++playTok;
   clearInterval(rewTimer);
   mode = 'rewind';
@@ -410,24 +497,17 @@ async function rewindToMenu() {
     const now = performance.now();
     if (now - last > 90) { last = now; video.currentTime = counterOverride; }
   }, ease.inOutCubic, () => tok === playTok);
-  sfx.scan(false);
   if (tok !== playTok) return;
-  counterOverride = null;
-  sfx.clunk();
-  osdMode('stop', 'STOP');
-  vhs?.set('uMode', 0);
-  vhs?.setVideo(false);
-  vhs?.set('uTint', 1);
-  await wait(420);
-  if (tok === playTok && page === 'play') setPage('menu');
+  await wait(250);
+  if (tok === playTok) stopAll();
 }
-video.addEventListener('ended', () => { if (page === 'play' && (mode === 'play' || mode === 'ff')) rewindToMenu(); });
+video.addEventListener('ended', () => { if (mode === 'play' || mode === 'ff') rewindToStop(); });
 
 function showSuper(t) {
   const st = $('#page-play .supertitle');
   $('.st-title', st).textContent = t.title;
-  $('.st-meta', st).textContent = `${t.client} · ${t.year}`;
-  $('.st-role', st).textContent = `${t.kind} — ${t.role}`;
+  $('.st-meta', st).textContent = `${secOf(t).label} · ${t.year}`;
+  $('.st-role', st).textContent = t.role || '';
   $('.st-note', st).textContent = t.note || '';
   st.hidden = false;
   st.classList.remove('flash');
@@ -452,7 +532,7 @@ let lastCount = '';
 let lastPct = -1;
 function uiLoop() {
   requestAnimationFrame(uiLoop);
-  if (state !== 'screen' || page !== 'play' || mode === 'load') return;
+  if (page !== 'play' || mode === 'load' || mode === 'stop') return;
   const t = counterOverride ?? video.currentTime;
   const s = fmtCounter(t);
   if (s !== lastCount) { $('#o-count').textContent = s; lastCount = s; }
@@ -473,7 +553,7 @@ function seekFrom(e) {
   poke();
 }
 track.addEventListener('pointerdown', (e) => {
-  if (!transportModes.includes(mode)) return;
+  if (!live()) return;
   track.setPointerCapture(e.pointerId);
   scrubbing = true;
   seekFrom(e);
@@ -493,23 +573,66 @@ transport.addEventListener('click', (e) => {
   if (b) act(b.dataset.act);
 });
 
-// ---------------- about / contact / legal ----------------
+// ---------------- pictures (memory play: clean stills, no tape artefacts) ----------------
+let picIdx = -1; // -1 = index view
+function renderPics() {
+  $('#pic-grid').innerHTML = PICTURES.map((p, i) => `<li><button type="button" class="pic-th" aria-label="Picture ${i + 1}: ${esc(p.caption)}">`
+    + `<img src="${esc(p.src)}" alt="" loading="lazy"><span>${String(i + 1).padStart(3, '0')}</span></button></li>`).join('');
+}
+function showPic(i) {
+  picIdx = i;
+  $('#page-pictures').classList.toggle('viewing', i >= 0);
+  $('#page-pictures .pic-view').hidden = i < 0;
+  $('#page-pictures .pic-index').hidden = i >= 0;
+  if (i < 0) { $('#pic-n').textContent = `${PICTURES.length} PIC`; return; }
+  const p = PICTURES[i];
+  $('#pic-img').src = p.src;
+  $('#pic-img').alt = p.caption;
+  $('#pic-cap').textContent = p.caption;
+  $('#pic-n').textContent = `${i + 1}/${PICTURES.length}`;
+}
+function stepPic(d) {
+  sfx.tick();
+  if (picIdx < 0) return showPic(d > 0 ? 0 : PICTURES.length - 1);
+  showPic((picIdx + d + PICTURES.length) % PICTURES.length);
+}
+// stills replace the film on the LCD, so the film stops
+function openPictures() {
+  stopPlayback();
+  current = null;
+  setPage('pictures');
+  zoom(true);
+}
+function enterPictures() {
+  setHash('pictures');
+  vhs?.setVideo(false);
+  vhs?.set('uTint', 1);
+  showPic(-1);
+  $('#pic-grid .pic-th')?.focus({ preventScroll: true });
+}
+$('#pic-grid').addEventListener('click', (e) => {
+  const b = e.target.closest('.pic-th');
+  if (!b) return;
+  sfx.confirm();
+  showPic($$('#pic-grid .pic-th').indexOf(b));
+});
+$('#page-pictures .pic-bar').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-pic]')?.dataset.pic;
+  if (a === 'prev') stepPic(-1);
+  else if (a === 'next') stepPic(1);
+  else if (a === 'index') { sfx.tick(); showPic(-1); }
+  else if (a === 'return') toMenu();
+});
+
+// ---------------- about / legal ----------------
 let aboutTok = 0;
 const aboutList = listCtl($('#page-about .osd-list'), { onActivate: () => setPage('menu') });
 async function enterAbout() {
   const tok = ++aboutTok;
-  osdMode(null, 'INFO');
   setHash('about');
-  previewTok++;
-  video.pause();
-  vhs?.setVideo(false);
-  vhs?.set('uTint', 0);
-  aboutList.select(0, { silent: true, force: true });
-  const mono = $('.monogram span');
-  mono.classList.remove('flash');
-  void mono.offsetWidth;
-  mono.classList.add('flash');
-  const box = $('.ident-lines');
+  lcdBackground(0.8);
+  aboutList.select(0, { silent: true, force: true, focus: !touch });
+  const box = $('.about-lines');
   box.replaceChildren();
   for (const line of CREATOR.about) {
     const p = document.createElement('p');
@@ -519,39 +642,10 @@ async function enterAbout() {
       if (tok !== aboutTok || page !== 'about') return;
       p.textContent = line.slice(0, i);
       if (i % 3 === 0) sfx.tick();
-      await wait(13);
+      await wait(14);
     }
-    await wait(70);
+    await wait(60);
   }
-}
-
-function renderContact() {
-  const cur = `<span class="cur" aria-hidden="true">${ICON('play')}</span>`;
-  $('#contact-list').innerHTML = CREATOR.contact.map((c) => {
-    const ext = c.href.startsWith('http') ? ' target="_blank" rel="noopener"' : '';
-    return `<li><a class="osd-item" href="${esc(c.href)}"${ext}>${cur}<span>${esc(c.label)}<span class="val">${esc(c.value)}</span></span></a></li>`;
-  }).join('')
-    + (CREATOR.legalLinks
-      ? `<li><a class="osd-item" href="${esc(CREATOR.legalLinks.impressum)}">${cur}<span>IMPRESSUM</span></a></li>`
-      : `<li><button type="button" class="osd-item" data-kind="legal">${cur}<span>IMPRESSUM</span></button></li>`)
-    + '<li class="sep" aria-hidden="true"></li>'
-    + `<li><button type="button" class="osd-item" data-kind="back">${cur}<span>BACK</span></button></li>`;
-}
-const contactList = listCtl($('#contact-list'), {
-  onActivate: (b) => {
-    if (b.dataset.kind === 'legal') openLegal();
-    else if (b.dataset.kind === 'back') setPage('menu');
-    else sfx.confirm();
-  },
-});
-function enterContact() {
-  osdMode(null, 'INFO');
-  setHash('contact');
-  previewTok++;
-  video.pause();
-  vhs?.setVideo(false);
-  vhs?.set('uTint', 1);
-  contactList.select(0, { silent: true, force: true });
 }
 
 function openLegal() {
@@ -563,117 +657,139 @@ function openLegal() {
 }
 
 // ---------------- pages ----------------
-function setPage(p, { tape, link = false, typeIn = false } = {}) {
-  if (page === 'play') stopPlayback();
+function setPage(p, { tape, link = false, typeIn = false, resume = false } = {}) {
+  if (p !== 'menu') stopPreview();
   page = p;
+  screenEl.dataset.page = p;
   for (const el of $$('.page')) el.hidden = el.id !== 'page-' + p;
   screenEl.classList.remove('idle');
   screenEl.classList.toggle('playing', p === 'play');
-  if (!typeIn) vhs?.glitch(160);
+  if (!typeIn && !resume) vhs?.glitch(160);
   if (p === 'menu') return enterMenu(typeIn);
-  if (p === 'play') return playTape(tape, { link });
+  if (p === 'play') return resume ? resumePlay() : playTape(tape, { link });
   if (p === 'about') return enterAbout();
-  if (p === 'contact') return enterContact();
-}
-
-function enterScreen(p, { tape, link = false, handoff = false } = {}) {
-  state = 'screen';
-  app.dataset.state = 'screen';
-  $('#skip').hidden = true;
-  screenEl.hidden = false;
-  cam?.stop();
-  if (vhs) {
-    vhs.resize();
-    vhs.start();
-    if (handoff && !reduced) tween(700, (k) => vhs.set('uPost', k), ease.outCubic);
-    else vhs.set('uPost', 1);
-  }
-  setPage(p, { tape, link, typeIn: handoff || !link });
+  if (p === 'pictures') return enterPictures();
 }
 
 // ---------------- the device ----------------
-async function toStandby(first = false) {
-  state = 'standby';
-  app.dataset.state = 'standby';
-  screenEl.hidden = true;
-  page = null;
-  vhs?.stop();
-  setHash('');
-  $('#skip').hidden = true;
-  if (cam) { cam.start(); if (first) await cam.reveal(); }
+// ACT 1: through the viewfinder. Blue card with the camcorder OSD, the title types itself, then the intro film
+// cuts in and loops under it, PRESS START/STOP
+let vfTok = 0;
+async function runViewfinder() {
+  const tok = ++vfTok;
+  const alive = () => tok === vfTok && state === 'vf';
+  setState('vf');
+  const scr = $('#vf .vf-scr');
+  const boot = $('#vf .vf-boot');
+  scr.className = 'vf-scr';
+  vfVideo.src = CREATOR.intro; // loads while the blue card is up
+  const goLive = () => { scr.classList.add('live'); vfVideo.play().catch(() => {}); };
+  boot.replaceChildren(...CREATOR.boot.map(() => document.createElement('p')));
+  const ps = [...boot.children];
+  if (reduced) { CREATOR.boot.forEach((l, i) => { ps[i].textContent = l; }); scr.classList.add('on', 'stby', 'ready'); goLive(); return; }
+  await wait(250);
+  if (!alive()) return;
+  scr.classList.add('on', 'stby');
+  await wait(700);
+  for (const [i, line] of CREATOR.boot.entries()) {
+    for (let n = 1; n <= line.length; n++) {
+      if (!alive()) return;
+      ps[i].textContent = line.slice(0, n);
+      await wait(55);
+    }
+  }
+  await wait(1400);
+  if (!alive()) return;
+  goLive();
+  await wait(600);
+  if (alive()) scr.classList.add('ready');
 }
 
-async function powerOn() {
-  if (state !== 'standby') return;
+// click: the picture zooms out, lands exactly on the camcorder's LCD and dissolves into it; the menu writes itself in
+async function exitViewfinder() {
+  if (state !== 'vf') return;
   gesture();
-  state = 'intro';
-  app.dataset.state = 'intro';
+  vfTok++;
   sfx.click();
-  if (!cam || reduced) { cam?.jumpToDived(); await wait(250); return enterScreen('menu', { handoff: true }); }
-  $('#skip').hidden = false;
-  if (vhs) { vhs.setVideo(false); vhs.set('uTint', 1); vhs.set('uPost', 0); }
-  const ok = await cam.powerOn();
-  if (!ok || state !== 'intro') return;
-  vhs?.start(); // pre-render the blue so the handoff frame is already there
-  const dove = await cam.dive();
-  if (!dove || state !== 'intro') return;
-  enterScreen('menu', { handoff: true });
-}
-
-function skipIntro() {
-  if (state !== 'intro') return;
-  cam?.jumpToDived();
-  enterScreen('menu', { handoff: true });
-}
-
-async function eject() {
-  if (state !== 'screen') return;
-  stopPlayback();
-  previewTok++;
-  state = 'eject';
-  sfx.click();
-  osdMode('eject', 'EJECT');
-  for (const el of $$('.page')) el.hidden = true;
-  page = null;
-  vhs?.settle();
-  vhs?.setVideo(false);
-  vhs?.set('uTint', 1);
-  if (!cam || reduced) { await wait(300); return toStandby(); }
-  await tween(220, (k) => vhs?.set('uPost', 1 - k), ease.linear);
-  cam.jumpToDived();
+  if (!cam || reduced) { vfVideo.pause(); return enterDeck({ typeIn: !reduced }); }
+  setState('out');
+  // the camcorder is set up behind the viewfinder first, so the landing spot is known
+  layoutDeck();
+  cam.jumpToDeck();
   cam.start();
-  app.dataset.state = 'eject';
-  screenEl.hidden = true;
-  vhs?.stop();
-  if (await cam.eject()) toStandby();
+  screenEl.classList.add('lcd');
+  screenEl.hidden = false;
+  pinLCD(true);
+  if (vhs) { vhs.resize(); vhs.start(); vhs.set('uPost', 1); vhs.setVideo(false); vhs.set('uTint', 1); }
+  const scr = $('#vf .vf-scr');
+  const from = scr.getBoundingClientRect(), to = screenEl.getBoundingClientRect();
+  const box = (r, radius, feather) => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', borderRadius: radius, '--feather': feather });
+  sfx.whoosh(0.9);
+  // the picture shrinks in the dark; only once it sits on the LCD does the black lift off the camcorder
+  const shrink = scr.animate([box(from, getComputedStyle(scr).borderRadius, '0%'), box(to, '2px', '10%')], { duration: 1000, easing: 'cubic-bezier(.65, 0, .35, 1)', fill: 'forwards' });
+  await shrink.finished;
+  const reveal = $('#vf').animate([{ backgroundColor: '#030202' }, { backgroundColor: 'rgba(3, 2, 2, 0)' }], { duration: 550, easing: 'ease-in-out', fill: 'forwards' });
+  const dissolve = scr.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, delay: 400, easing: 'ease-out', fill: 'forwards' });
+  await dissolve.finished;
+  if (state !== 'out') return;
+  vfVideo.pause();
+  enterDeck({ typeIn: true });
+  for (const a of [shrink, reveal, dissolve]) a.cancel(); // #vf is display:none now, so this is invisible
 }
 
-// ---------------- routing (shareable links: #/tape/03, #/about …) ----------------
+// ACT 2: home. The menu on the camcorder's LCD.
+function enterDeck({ typeIn = false } = {}) {
+  setState('deck');
+  vfVideo.removeAttribute('src');
+  layoutDeck();
+  cam?.jumpToDeck();
+  screenEl.classList.add('lcd');
+  screenEl.classList.toggle('flat', !cam);
+  screenEl.hidden = false;
+  cam?.start();
+  pinLCD(true);
+  if (vhs) { vhs.resize(); vhs.start(); vhs.set('uPost', 1); }
+  setPage('menu', { typeIn });
+}
+
+// ---------------- routing (shareable links: #/tape/03, #/pictures, #/about, #/menu/commercial) ----------------
 function parseHash() {
   const [a, b] = location.hash.replace(/^#\/?/, '').split('/');
   if (a === 'tape') { const tape = TAPES.find((t) => t.id === b); if (tape) return { page: 'play', tape }; }
-  if (['menu', 'about', 'contact'].includes(a)) return { page: a };
+  if (a === 'pictures') return { page: 'pictures' };
+  if (a === 'menu' || a === 'about') return { page: a, section: b };
+  if (a === 'contact') return { page: 'menu', section: 'etc' };
   return null;
 }
-window.addEventListener('hashchange', () => {
-  const r = parseHash();
-  if (r && state === 'screen') setPage(r.page, { tape: r.tape });
-  else if (r && state === 'standby') { cam?.jumpToDived(); enterScreen(r.page, { tape: r.tape, link: true }); }
-});
+function route(r, link = false) {
+  if (r.section) secIdx = Math.max(0, SECTIONS.findIndex((s) => s.id === r.section));
+  if (state !== 'deck' && state !== 'zoom') { vfTok++; enterDeck(); }
+  if (r.page === 'play') play(r.tape, { link });
+  else if (r.page === 'pictures') openPictures();
+  else { if (state === 'zoom') zoom(false); setPage(r.page); }
+}
+window.addEventListener('hashchange', () => { const r = parseHash(); if (r && state !== 'moving') route(r); });
 
 // ---------------- input ----------------
 window.addEventListener('pointerdown', gesture, { capture: true });
-window.addEventListener('pointermove', (e) => {
-  if (state === 'standby') cam?.setPointer((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1);
-});
-$('#power').addEventListener('click', powerOn);
-$('#cam3d').addEventListener('click', () => { if (state === 'standby') powerOn(); });
-$('#skip').addEventListener('click', skipIntro);
+$('#vf').addEventListener('click', exitViewfinder);
 $('#mute').addEventListener('click', toggleMute);
-$('#page-about').addEventListener('click', (e) => { if (e.target.closest('[data-creator="mail"]')) sfx.confirm(); });
 for (const b of $$('[data-legal]')) b.addEventListener('click', openLegal);
 screenEl.addEventListener('pointermove', poke);
 screenEl.addEventListener('pointerdown', poke);
+// moved in on a film: a click on the picture (not on a control) moves back out, the film keeps running
+screenEl.addEventListener('click', (e) => { if (page === 'play' && !e.target.closest('button, a, .track')) toMenu(); });
+$('#cam3d').addEventListener('click', toMenu);
+
+function menuKeys(e, k, onButton) {
+  const col = panel.dataset.col;
+  const list = col === 'icons' ? icons : itemsCtl;
+  if (k === 'ArrowDown') { e.preventDefault(); list.move(1); }
+  else if (k === 'ArrowUp') { e.preventDefault(); list.move(-1); }
+  else if (k === 'ArrowRight' && col === 'icons') { e.preventDefault(); icons.activate(); }
+  else if ((k === 'ArrowLeft' || k === 'Escape' || k === 'Backspace') && col === 'items') { e.preventDefault(); setCol('icons'); icons.select(secIdx, { silent: true, force: true }); }
+  else if ((k === 'Enter' || k === ' ') && !onButton) { e.preventDefault(); list.activate(); }
+}
 
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || $('#legal').open) return;
@@ -681,36 +797,33 @@ window.addEventListener('keydown', (e) => {
   const onButton = document.activeElement?.matches?.('button, a');
   if (k === 'm' || k === 'M') { toggleMute(); return; }
   gesture();
-  if (state === 'standby') {
-    if (k === 'p' || k === 'P' || ((k === 'Enter' || k === ' ') && !onButton)) { e.preventDefault(); powerOn(); }
+  if (state === 'vf') {
+    if (k === 's' || k === 'S' || ((k === 'Enter' || k === ' ') && !onButton)) { e.preventDefault(); exitViewfinder(); }
     return;
   }
-  if (state === 'intro') {
-    if (k === 'Escape' || ((k === 'Enter' || k === ' ') && !onButton)) { e.preventDefault(); skipIntro(); }
+  if (state === 'deck') {
+    if (page === 'menu') menuKeys(e, k, onButton);
+    else if (page === 'about' && (k === 'Escape' || k === 'Backspace' || ((k === 'Enter' || k === ' ') && !onButton))) { e.preventDefault(); setPage('menu'); }
     return;
   }
-  if (state !== 'screen') return;
+  if (state !== 'zoom') return;
   poke();
-  const list = { menu, contact: contactList, about: aboutList }[page];
-  if (list) {
-    if (k === 'ArrowDown') { e.preventDefault(); list.move(1); }
-    else if (k === 'ArrowUp') { e.preventDefault(); list.move(-1); }
-    else if ((k === 'Enter' || k === ' ') && !onButton) { e.preventDefault(); list.activate(); }
-    else if ((k === 'Escape' || k === 'Backspace') && page !== 'menu') { e.preventDefault(); setPage('menu'); }
-    return;
-  }
   if (page === 'play') {
     if ((k === 'Enter' || k === ' ') && onButton) return; // let the focused control act
-    const map = { ' ': 'play', k: 'play', K: 'play', ArrowRight: 'ff', l: 'ff', L: 'ff', ArrowLeft: 'rew', j: 'rew', J: 'rew', Escape: 'stop', Backspace: 'stop', s: 'stop', S: 'stop', f: 'fx', F: 'fx' };
+    const map = { ' ': 'play', k: 'play', K: 'play', ArrowRight: 'ff', l: 'ff', L: 'ff', ArrowLeft: 'rew', j: 'rew', J: 'rew', Escape: 'menu', Backspace: 'menu', s: 'stop', S: 'stop', f: 'fx', F: 'fx' };
     if (map[k]) { e.preventDefault(); act(map[k]); }
+  } else if (page === 'pictures') {
+    if (k === 'ArrowRight') { e.preventDefault(); stepPic(1); }
+    else if (k === 'ArrowLeft') { e.preventDefault(); stepPic(-1); }
+    else if (k === 'Escape' || k === 'Backspace') { e.preventDefault(); if (picIdx >= 0) showPic(-1); else toMenu(); }
   }
 });
 
 // ---------------- boot ----------------
 async function boot() {
   fillCreator();
-  renderMenu();
-  renderContact();
+  renderIcons();
+  renderPics();
   syncMute();
   clock();
   setInterval(clock, 1000);
@@ -725,7 +838,13 @@ async function boot() {
   try { [camMod, vhsMod] = await Promise.all([import('./camcorder.js'), import('./vhs.js')]); } catch (err) { console.error(err); }
   await fontP;
   try { vhs = new vhsMod.VHS($('#vhs'), video, BLUE); } catch (err) { vhs = null; screenEl.classList.add('nogl'); console.warn('VHS shader unavailable', err); }
-  try { cam = new camMod.Camcorder($('#cam3d'), { reduced, blue: BLUE }); } catch (err) { cam = null; console.warn('3D camcorder unavailable', err); }
+  try { cam = new camMod.Camcorder($('#cam3d'), { reduced, blue: BLUE }); } catch (err) { cam = null; app.classList.add('no3d'); console.warn('3D camcorder unavailable', err); }
+  if (cam) cam.onFrame = () => { if (state === 'deck' || state === 'zoom' || state === 'moving') pinLCD(); };
+  // warm up under the loader: compile shaders + upload textures now, not on the click that starts the zoom-out
+  // (the screen is laid out and pinned here too; it sits under the opaque viewfinder until the zoom-out)
+  if (cam) { layoutDeck(); cam.jumpToDeck(); screenEl.classList.add('lcd'); screenEl.hidden = false; pinLCD(true); cam.renderer.render(cam.scene, cam.camera); }
+  if (vhs) { vhs.set('uTint', 1); vhs.renderer.render(vhs.scene, vhs.cam); }
+  initAudio(); // the AudioContext costs ~100 ms to create: do it here (it starts suspended), the first click only resumes it
   applyFx();
   clearInterval(creep);
   const left = 1200 - (performance.now() - t0);
@@ -734,12 +853,8 @@ async function boot() {
   await wait(260);
   requestAnimationFrame(uiLoop);
   const r = parseHash();
-  if (r) {
-    cam?.jumpToDived();
-    enterScreen(r.page, { tape: r.tape, link: true });
-  } else {
-    toStandby(true);
-  }
+  if (r) route(r, true);
+  else runViewfinder();
 }
 
 boot();

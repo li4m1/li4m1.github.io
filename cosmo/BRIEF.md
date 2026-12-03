@@ -141,3 +141,69 @@ the LED goes off → standby.
 ## 6 · Out of scope (named, not built)
 CMS, a contact form backend, analytics, a real REC/webcam mode, a hosted deploy target.
 Placeholder identity = **MAX MUSTERMANN**; placeholder tapes = public-domain Prelinger films.
+
+---
+
+## v2 — cosmo.sol brief (2026-12-03)
+
+Source: "cosmo.sol – Website-Idee (Camcorder)" PDF + two reference videos filmed off the real camcorder
+(WhatsApp 2026-12-03 20.23.17 / 20.23.19). Nothing in the brief is final.
+
+**Brief → build**
+
+| Brief | Build |
+|---|---|
+| 1 · Intro im Viewfinder, blaues Intro mit gelber Schrift + cosmo.sol, per Knopfdruck raus | `#vf`: eyecup view (dark rubber, warm ring reflections), CRT power-on line → boot card `cosmo.sol / "PORTFOLIO" / SYSTEM` (layout of the battery-system boot message in the ref) → STBY picture with OSD → PRESS START/STOP. Button → `cam.exitViewfinder()`: pull out of the eyecup, orbit, LCD swings out and turns to face you |
+| 2 · Camcorder-Bildschirm mit Menü, Überblick über Videos | Camcorder MENU page pinned onto the 3D LCD (matrix3d homography): icon column = sections, list = that section's tapes, selected row yellow bar + value in a dark bar, `↩RETURN`, `[OK]:PLAY`, green STBY; live preview of the selected tape behind the panel |
+| 3 · Bereiche: Musikvideo, Commercial, Personal, Upcycling/Design, Pictures, weitere | `SECTIONS` in tapes.js (+ ETC = about, contact, legal). PICTURES = memory index + clean stills |
+| 4 · Tapes über dem Camcorder, blättern + verschieben, einlegen = Video | Shelf of CSS Hi8-style tapes (handwritten labels). Scroll/swipe, drag along = re-order, drag down = insert (lid opens on hover), click = insert. 3D tape takes over at the exact screen rect, drops into the top slot, counter runs, dive into LCD, VHS playback. EJECT/end of tape → tape flies back to its gap |
+| Look: Sony-Camcorder-Look, blauer Screen, gelbe Schrift | Palette measured off the ref (phone-filmed LCD, nudged back): blue `#0a44e4`, OSD yellow `#e2e24e`, menu highlight `#d4d63c`, menu white `#e4ebef`, STBY green `#46d86c`, menu panel `rgba(12,20,24,.74)`. Silver body, dark LCD bezel |
+
+**Reference decode** — boot card: 3 centred yellow lines on blue, quotes around the middle word. STBY screen:
+tape icon · green STBY · white counter, tape-remaining bar. MENU: dark translucent panel on the left half,
+live image on the right; icon column with the active icon filled yellow; title (CAMERA SET); items in cool
+white; selected item = greenish-yellow bar, dark text; value (ON) in a dark bar to the right; `↩RETURN`;
+`[MENU]:END` at the bottom. Viewfinder: small bright, slightly cyan 4:3 image inside a dark round eyepiece
+with warm out-of-focus ring reflections.
+
+**Decisions**
+- Homage, not replica: no SONY / Handycam / InfoLITHIUM wording, logos or the real model number
+  (trade dress). Model plate `CS-210E`.
+- Videos must be own files (same-origin) for the VHS shader + tape audio; links/embeds can't be processed.
+- The earlier "walkable 3D room" idea is not in this brief → not built.
+- Font: VCR OSD Mono stays (the real OSD face is proprietary); thinner outline to sit closer to the ref.
+
+**Open (from the brief)**: final sections, real films + pictures, real copy/credits, email, hosting.
+
+### v2.1 — intro film + room (2026-12-03, Liam)
+
+- Intro = `assets/intro.mp4` (from "website intro test.mp4": 720² night-vision fisheye footage, audio dropped since
+  it can only autoplay muted), looping near full-screen inside a viewfinder frame (rounded dark edge, rim falloff,
+  scanlines, corner frame marks, OSD). Title `cosmo.sol` / `productions` typed in yellow pixel font. Click exits.
+- After the click the LCD is the stage: centred, ~72% of the band under the tape shelf. Camera eases back to a wider
+  shot only while a tape goes in / comes out, so the slot on top is in frame.
+- "Overall graphic" per the PS1/PS2 room refs: 3D renders at ~420 lines and is upscaled with `image-rendering:
+  pixelated`, no MSAA; nearest-filtered 64 px textures (wood desk, mustard wall), an original dithered sunset poster,
+  warm lamp + blob shadow. The refs' branded props (game posters, consoles, soda cans, toys) are not reproduced.
+- The LCD content keeps the VHS shader (DOM pinned on the 3D panel, crisp, not pixelated).
+- Next: clutter pass (shelf, books/tapes, lamp object, cables), maybe move the tape shelf into the room.
+
+### v2.2 — Liam's corrections (2026-12-03)
+
+- No room, no orbit after the intro: the click cuts instantly to the deck view.
+- The view continues the viewfinder's direction: we are the operator, behind the camcorder. LCD at 90°, NOT turned
+  to face forward; camera square-on to the screen (a straight rectangle, no skew), screen ≈86% of the band height.
+- Kept: ~420-line pixelated render, insert/eject ease-back (so the top slot is in shot) — both easy to drop.
+
+### v2.3 — no tapes, one camera move (2026-12-03, Liam)
+
+- Tape shelf, drag & drop, 3D tape, lid/slot, insert/eject and the full-screen switch removed.
+- Choosing a film in the menu starts it on the LCD and the camera dollies straight in (screen ~98% of the
+  window height). Clicking the picture dollies back out; the film keeps playing under the menu (▶ / PLAY marked).
+  STOP ends it (blue menu). PICTURES stops the film and moves in the same way.
+- The #screen DOM stays pinned on the 3D LCD in every state (no layout switch), so the film never cuts.
+- Intro sequence: blue card with the camcorder OSD + "cosmo.sol / productions" typed in yellow, then a hard cut to the looping intro film (title stays over it), then PRESS START/STOP.
+- Exit (12-03): click → overlays fade, the picture shrinks (1 s, ease-in-out) from the viewfinder rect onto the LCD rect with the surround kept black; once it is in place the black lifts (0.55 s) to reveal the camcorder, then the picture dissolves (0.4 s) into the blue LCD and the menu types in. Shaders, textures, screen layout and the AudioContext are prepared under the loader, so the click does no heavy work (measured: steady 60 fps, no long tasks).
+- Feathered edges during the exit: a mask whose falloff (registered --feather, 0% → 10%) tweens with the shrink, so there is no hard rectangle and no jump at the click.
+- Menu preview (12-03): the highlighted film plays muted + looped behind the menu (debounced 160 ms). The film already running stays running when you come back out; highlighting another one replaces it.
+- Real films (12-03): 28 films from cosmo.sol's Drive "Website" folder, sections = their folders (MUSIC VIDEO, CLOTHING, LIVE SHOW, EDITS, BEST OF, REEL; Commercials was empty). Encoded to assets/films (166 MB). Placeholder Prelinger films removed.

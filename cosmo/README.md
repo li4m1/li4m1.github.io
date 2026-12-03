@@ -1,8 +1,12 @@
-# MM-8 — the showreel camcorder
+# cosmo.sol — the portfolio camcorder
 
-A video-creator portfolio that *is* a 1990s camcorder. Power it on, the LCD flips open,
-the camera dives into the screen, and the work plays back off tape through a real-time
-VHS signal shader. Full design spec: `BRIEF.md`.
+A video portfolio that *is* a late-90s Handycam-style camcorder (homage: no real brand, logo or model
+number). The intro film loops near full-screen, framed like a viewfinder, with the yellow pixel title
+"cosmo.sol / productions". A click cuts to the operator's view (out of the viewfinder, looking the same way):
+the flip-out LCD square-on in the middle of the screen, a camcorder-style MENU on it (sections in the icon
+column, their films in the list). Pick a film: it starts on the LCD and the camera moves in until the screen
+fills the window. Click the picture: the camera moves back out, the film keeps playing under the menu.
+Design spec + research: `BRIEF.md` (v2.x sections at the end).
 
 ## Run locally
 
@@ -14,52 +18,66 @@ npx http-server -p 8080      # from this folder → http://localhost:8080/
 
 ## Edit content: `tapes.js` only
 
-- `CREATOR`: name, brand printed on the camcorder, monogram, bio lines, contact links,
-  `legalLinks` (paths to the host site's Impressum/Datenschutz; `null` = built-in OSD panel).
-- `TAPES`: one object per film: `id, title, kind, client, year, role, src, poster, dur, note`.
+- `CREATOR`: name, `boot` (title over the intro), `intro` (the looping intro film, muted), about lines,
+  contact links, `email` (null = no MAIL entry), `legalLinks` (paths to the host site's Impressum/Datenschutz;
+  `null` = built-in OSD panel).
+- `SECTIONS`: the menu's icon column (MUSIC VIDEO / COMMERCIAL / PERSONAL / UPCYCLING / PICTURES / ETC).
+  `icon` must exist in index.html (`#i-…`).
+- `TAPES`: one per film: `id, section, title, client, year, role, src, poster, dur, note`.
+- `PICTURES`: stills for PICTURES (shown clean, no tape artefacts). Currently the film posters as placeholders.
 
-Add a film: encode it small (VHS only resolves ~240 lines, so 640 px wide is plenty) with a short
-keyframe interval so REW/scrub stay snappy:
+Add a film: encode it small (tape only resolves ~240 lines, so the longest side at 640 px is plenty) with a
+short keyframe interval so REW/scrub stay snappy (vertical clips: swap to `scale=-2:640`):
 
 ```
-ffmpeg -i in.mov -vf "scale=640:-2,format=yuv420p" -c:v libx264 -preset slow -crf 22 -g 24 \
-  -c:a aac -b:a 96k -movflags +faststart assets/tapes/06-name.mp4
-ffprobe -v error -show_entries format=duration -of csv=p=0 assets/tapes/06-name.mp4   # → dur
+ffmpeg -i in.mov -vf "scale=640:-2,format=yuv420p" -c:v libx264 -preset medium -crf 27 -maxrate 1000k \
+  -bufsize 2000k -g 48 -fpsmax 30 -c:a aac -b:a 112k -ac 2 -movflags +faststart assets/films/name.mp4
+ffmpeg -ss 30 -i assets/films/name.mp4 -frames:v 1 -q:v 4 assets/films/name.jpg     # poster
+ffprobe -v error -show_entries format=duration -of csv=p=0 assets/films/name.mp4      # → dur
 ```
 
-Videos must be **same-origin** (or served with CORS + `crossorigin`): WebGL and the WebAudio
-tape chain can't read cross-origin video. YouTube/Vimeo embeds can't go through the shader.
+The 28 films of 2026-12-03 came from cosmo.sol's "Website" Drive folder (originals unpacked on the 2TB drive in
+"cosmo.sol website (2026-12-03)"): ~4.6 GB of mostly 4K → 166 MB here.
+
+Videos must be **own files, same-origin** (or served with CORS + `crossorigin`): WebGL and the WebAudio
+tape chain can't read cross-origin video. YouTube/Vimeo links can't go through the VHS look.
 
 ## Controls
 
 | Where | Input |
 |---|---|
-| Standby | click the camcorder / `PRESS POWER` / Enter / P |
-| Intro | `SKIP INTRO`, Esc |
-| Menu | ▲▼ or hover, Enter/click = OK. Touch: tap = preview, tap again = play |
-| Play | Space/K play·still, → / L FF, ← / J REW, Esc/S stop, F tape FX (LIGHT / HEAVY / CLEAN), scrub bar |
+| Intro | click / tap anywhere, Enter / Space / S |
+| Menu | ▲▼ in a column, ◀ ▶ switch icons ↔ list, Enter / click / tap = play |
+| Film (moved in) | click the picture / MENU / Esc = back out (keeps playing). Space/K play·still, → / L FF, ← / J REW, S / STOP = stop, F tape FX (LIGHT / HEAVY / CLEAN), scrub bar |
+| Pictures | ◀ ▶, Enter opens, Esc = index → back out |
 | Anywhere | M mute |
 
-Share one film: `…/#/tape/03` (also `#/menu`, `#/about`, `#/contact`).
+Share links: `…/#/tape/03`, `#/pictures`, `#/about`, `#/menu/commercial`, `#/contact`.
 
 ## Files
 
 | File | Role |
 |---|---|
-| `app.js` | state machine: loading → standby → intro → screen ⇄ eject, OSD, transport, routing |
-| `camcorder.js` | Three.js camcorder (procedural), LCD canvas, power-on/dive/eject choreography |
+| `app.js` | state machine (vf → deck ⇄ moving ⇄ zoom), LCD pinning, menu, play, pictures, routing |
+| `camcorder.js` | Three.js camcorder (procedural), ~420-line render upscaled with hard pixels, flip-out LCD, the one camera move (in/out) |
 | `vhs.js` | the tape: one WebGL pass (YIQ luma/chroma split, chroma smear+delay, ringing, TBC wobble, tracking, head-switch, dropouts, snow/V-roll, STILL/FF/REW) |
 | `sfx.js` | every sound synthesized in WebAudio + the tape-audio chain (wow/flutter, band-limit, hiss) |
 | `tapes.js` | all content |
 | `vendor/` | Three.js 0.170.0 (MIT), vendored, so no CDN requests |
 
-No build step, no cookies, no external requests (localStorage only: mute + FX level).
-`prefers-reduced-motion` skips the 3D choreography and rolling noise.
+How the screen sits on the 3D LCD: the `#screen` DOM element is mapped onto the LCD's four projected corners
+with a CSS `matrix3d` homography every frame (`quadMatrix` in app.js); at rest it is re-laid out at its
+on-screen size so text stays crisp, during the camera move it only scales. The screen CSS uses container
+units (`cqw/cqh`), so the pages scale with the LCD.
+
+No build step, no cookies, no external requests (localStorage only: mute, FX level).
+`prefers-reduced-motion` skips the camera move and the rolling noise.
 
 ## Credits / placeholders
 
-- Font: VCR OSD Mono by Riciery Leal (free; public-domain/OFL category on dafont).
-- Placeholder films: Prelinger Archives via archive.org, public domain. "Match Your Mood" (1968),
-  "The Corvair in Action" (1960), New Orleans Carnival amateur film (1941), "American Look" (1958),
-  "A Wonderful New World of Fords" (1960). Titles/clients/roles in `tapes.js` are **invented placeholders**.
-- Identity "MAX MUSTERMANN" is a placeholder; swap in `tapes.js`.
+- Font: VCR OSD Mono by Riciery Leal (free).
+- Intro: cosmo.sol's "website intro test" (audio removed: it only ever plays muted).
+- Films: cosmo.sol's own work. Titles are cleaned from their file names; two had none ("EDIT 2025/2026" =
+  `copy_5BDE…MOV` and an Instagram `SaveClip.App_…` download). Year = the source file's date. No client/role credits yet.
+- PICTURES: frames from the music videos + clothing films stand in until real photos arrive.
+- Instagram handle `@cosmo.sol` is taken from the brief, unverified.
