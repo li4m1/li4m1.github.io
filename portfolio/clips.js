@@ -22,6 +22,7 @@ const FILTERS = {
 };
 
 const CLIPS = [
+  { slug: "freddie",                 title: "Freddie",           cat: "brand",  platform: "Instagram", year: "2026", dur: "0:27", ar: "1280/720",  client: "" },
   { slug: "basketball-neue-sound",   title: "Basketball",        cat: "brand",  platform: "Instagram", year: "2026", dur: "0:17", ar: "1280/1006", client: "" },
   { slug: "rvni-final",              title: "RVNI",              cat: "brand",  platform: "Instagram", year: "2026", dur: "1:05", ar: "1280/850",  client: "" },
   { slug: "berlin-final",            title: "Berlin",            cat: "brand",  platform: "Instagram", year: "2026", dur: "1:16", ar: "1280/720",  client: "" },
