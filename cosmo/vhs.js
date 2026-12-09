@@ -141,16 +141,15 @@ export class VHS {
     const tex = new THREE.VideoTexture(video);
     tex.minFilter = tex.magFilter = THREE.LinearFilter;
     tex.generateMipmaps = false;
-    const c = new THREE.Color(blue);
-    c.convertLinearToSRGB(); // keep raw sRGB numbers: this shader writes display values directly
     this.u = {
       uTex: { value: tex }, uRes: { value: new THREE.Vector2(1, 1) }, uRect: { value: new THREE.Vector4(0, 0, 1, 1) },
       uTime: { value: 0 }, uFx: { value: 0.45 }, uTrack: { value: 0.08 }, uSignal: { value: 1 }, uRoll: { value: 0 },
       uMode: { value: 0 }, uDir: { value: 1 }, uTint: { value: 1 }, uHas: { value: 0 }, uPost: { value: 1 },
-      uBlue: { value: new THREE.Vector3(c.r, c.g, c.b) },
+      uBlue: { value: new THREE.Vector3() },
     };
     this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2),
       new THREE.ShaderMaterial({ uniforms: this.u, vertexShader: vert, fragmentShader: frag, depthTest: false })));
+    this.setBlue(blue);
     this.fit = 'cover';
     this.hasVideo = false;
     this.running = false;
@@ -183,6 +182,12 @@ export class VHS {
   // level: {fx, track} from the FX switch
   setLevel({ fx, track }) { this.base = { fx, track }; this.u.uFx.value = fx; this.u.uTrack.value = track; }
   set(k, v) { this.u[k].value = v; }
+  // the OSD field colour (blue; pink in night vision)
+  setBlue(css) {
+    const c = new THREE.Color(css);
+    c.convertLinearToSRGB(); // keep raw sRGB numbers: this shader writes display values directly
+    this.u.uBlue.value.set(c.r, c.g, c.b);
+  }
 
   start() {
     if (this.running) return;

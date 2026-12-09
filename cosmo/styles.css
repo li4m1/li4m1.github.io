@@ -13,6 +13,7 @@
   --hl: #d4d63c;
   --stby: #46d86c;
   --mpanel: rgba(12, 20, 24, .74);
+  --bar: #9ea5b1; /* the menu's grey: headline bar + icon boxes */
   --ol: #0b1020;
   --rec: #ff2a2a;
   --title: #e2e24e;
@@ -50,7 +51,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #app:not([data-state="loading"]) #loader { display: none; }
 
 /* ---------- the camcorder (WebGL) ---------- */
-#cam3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated;
+#cam3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block;
   background: radial-gradient(ellipse 75% 62% at 50% 58%, #142060 0%, #0b1238 45%, var(--void) 80%); }
 
 /* ---------- ACT 1 · the intro film, near full-screen, framed like a viewfinder ---------- */
@@ -59,7 +60,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 /* leaving: the overlays fade first so nothing squashes while the picture shrinks into the LCD */
 #app[data-state="out"] :is(.vf-boot, .vf-osd, .vf-prompt, .vf-eye) { opacity: 0; animation: none; transition: opacity .25s ease-out; }
 #app[data-state="out"] .vf-scr::after { opacity: 0; transition: opacity .4s ease-out; }
-/* feathered edges while it flies: --feather is animated 0% → 10% by the zoom-out (registered, so it tweens) */
+/* soft edges while it rides the LCD out: --feather is set 0% → 3% per frame by exitViewfinder (app.js) */
 @property --feather { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
 #app[data-state="out"] .vf-scr {
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--feather), #000 calc(100% - var(--feather)), transparent),
@@ -152,22 +153,30 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* the camcorder MENU page */
 #page-menu, #page-pictures { display: block; }
-.m-panel { position: absolute; left: 5%; top: 7%; bottom: 7%; width: 60%; background: var(--mpanel);
-  display: grid; grid-template-columns: 2.1em minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; column-gap: .35em; padding: .45em .5em .4em .3em; }
+/* like the real one: the headline on a grey bar at the top edge, no panel above the icon column (the picture shows
+   through that corner), the dark panel = two rects around it */
+.m-panel { position: absolute; left: 5%; top: 7%; bottom: 7%; width: 60%;
+  background: linear-gradient(var(--mpanel) 0 0) 0 100% / 100% calc(100% - 1.4em) no-repeat,
+    linear-gradient(var(--mpanel) 0 0) 100% 0 / calc(100% - 2.75em) 1.4em no-repeat;
+  display: grid; grid-template-columns: 2.1em minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; column-gap: .35em; padding: 0 .5em .4em .3em; }
 .m-icons { list-style: none; margin: 1.55em 0 0; padding: 0; display: grid; align-content: start; gap: .1em; }
-.m-ic { width: 1.95em; height: 1.28em; display: grid; place-items: center; }
+.m-ic { width: 1.95em; height: 1.28em; display: grid; place-items: center; background: var(--bar); }
 .m-ic .ic { width: 1.15em; height: .95em; vertical-align: 0; }
 .m-ic .ic-eye { height: .6em; }
-.m-ic .etc { font-size: .6em; letter-spacing: 0; }
+.m-ic .ic-916 { width: 1.44em; height: .6em; }
+.m-ic .ic-etc { width: 1.32em; height: .6em; }
 .m-ic.selected { background: var(--hl); color: #10161a; text-shadow: none; }
 .m-ic.selected .ic { filter: none; }
 .m-panel[data-col="icons"] .m-ic.selected { outline: .1em solid var(--osdw); outline-offset: .05em; }
 .m-body { min-width: 0; }
-.m-title { font: inherit; margin: 0 0 .3em; padding: 0 .3em; display: inline-block; max-width: 100%; letter-spacing: .06em; background: rgba(0, 0, 0, .3); white-space: nowrap; }
+.m-title { font: inherit; margin: 0 0 .3em; padding: 0 .3em; letter-spacing: .06em; background: var(--bar); white-space: nowrap; overflow: hidden; }
 .m-items { list-style: none; margin: 0; padding: 0; }
 .m-items .osd-item { position: relative; }
 .m-items .lbl { flex: 1; min-width: 0; padding: 0 .25em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m-items .lbl .ic { width: .9em; }
+.m-items .lbl :is(.ic-folder, .ic-folder-open) { width: 1.15em; height: .8em; margin-right: .4em; vertical-align: -.02em; }
+.m-items .sub .lbl { padding-left: .55em; } /* films inside a client folder: a 2×2-pixel dot under the folder icon, title under its name */
+.m-items .lbl .ic-dot { width: .26em; height: .26em; margin-right: .99em; vertical-align: .24em; }
 .m-items .selected .lbl { background: var(--hl); color: #10161a; text-shadow: none; }
 .m-panel[data-col="icons"] .m-items .selected .lbl { background: transparent; color: var(--osdw); text-shadow: var(--outline); box-shadow: inset 0 0 0 .08em var(--hl); }
 .m-items .val { display: none; position: absolute; left: calc(100% + .5em); top: 0; white-space: nowrap; padding: 0 .45em; background: var(--mpanel); min-width: 5.5em; }
@@ -237,6 +246,11 @@ dialog#legal .osd-item { width: auto; }
 .chip { position: absolute; z-index: 40; right: var(--pad); bottom: calc(var(--pad) * .7); font-size: clamp(11px, 1.2vw, 14px); padding: .35em .5em; opacity: .85; }
 .chip:hover { opacity: 1; }
 #app[data-state="loading"] .chip { display: none; }
+#nv { right: calc(var(--pad) + 8.2em); }
+@media (max-width: 560px) { #nv { right: var(--pad); bottom: calc(var(--pad) * .7 + 2.3em); } } /* phones: above SOUND, clear of the legal line */
+/* night vision: the UI only. Yellow → green, white text + the blue OSD field → pink (the films keep their colours) */
+#app.nv { --blue: #d63a8f; --osdw: #ff9fd6; --yel: #4dff6a; --title: #4dff6a; --hl: #3ae35c; --lbl: #f29ccb;
+  color: var(--osdw); } /* body set the text colour from the old value; restate it so it inherits the pink */
 
 @media (max-width: 640px) {
   .legal { font-size: 9px; letter-spacing: .16em; }

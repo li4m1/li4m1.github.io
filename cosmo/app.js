@@ -7,6 +7,7 @@ import { sfx, initAudio, setMuted, isMuted, tapeAudio } from './sfx.js';
 import { tween, ease, wait, clamp, fmtCounter } from './util.js';
 
 const BLUE = '#0a44e4';
+const PINK = '#d63a8f'; // the OSD field in night vision
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -99,6 +100,16 @@ function applyFx() {
   tapeAud?.setFx(f.audio);
   $('#fx-label').textContent = f.name;
 }
+// night vision: the UI only (yellow → green, text + the blue field → pink); the films keep their own colours
+let nv = !!store.get('nv', false);
+function applyNV() {
+  app.classList.toggle('nv', nv);
+  vhs?.setBlue(nv ? PINK : BLUE);
+  const b = $('#nv');
+  b.textContent = nv ? 'NIGHT VISION ON' : 'NIGHT VISION OFF';
+  b.setAttribute('aria-pressed', String(nv));
+}
+function toggleNV() { gesture(); nv = !nv; store.set('nv', nv); applyNV(); sfx.tick(); vhs?.glitch(160, 0.6); }
 function cycleFx() { fxIdx = (fxIdx + 1) % FX.length; store.set('fx', fxIdx); applyFx(); vhs?.glitch(140, 0.5); }
 
 // ---------------- OSD lists ----------------
@@ -146,20 +157,24 @@ function quadMatrix(w, h, [[x0, y0], [x1, y1], [x2, y2], [x3, y3]]) {
   const a = x1 - x0 + g * x1, b = x3 - x0 + hh * x3, d = y1 - y0 + g * y1, e = y3 - y0 + hh * y3;
   return `matrix3d(${a / w},${d / w},0,${g / w},${b / h},${e / h},0,${hh / h},0,0,1,0,${x0},${y0},0,1)`;
 }
-let lcdW = 0;
+let lcdW = 0, lcdH = 0;
 // every frame: follow the panel. relayout (at rest only): lay the element out at its on-screen size so text
-// rasterises crisp; during a move it just scales, so nothing re-flows and the canvas isn't cleared mid-flight
+// rasterises crisp; during a move it just scales, so nothing re-flows and the canvas isn't cleared mid-flight.
+// The element takes the screen opening's own shape (16:9; zoomed in, the window's).
 function pinLCD(relayout = false) {
   if (!cam) return;
   const q = cam.screenQuad();
-  const w = relayout || !lcdW ? Math.max(160, Math.round((Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) + Math.hypot(q[2][0] - q[3][0], q[2][1] - q[3][1])) / 2)) : lcdW;
+  const side = (a, b) => Math.hypot(q[b][0] - q[a][0], q[b][1] - q[a][1]);
+  const qw = (side(0, 1) + side(3, 2)) / 2, qh = (side(0, 3) + side(1, 2)) / 2;
+  const w = relayout || !lcdW ? Math.max(160, Math.round(qw)) : lcdW;
   if (w !== lcdW) { // re-sizing the canvas clears it, so only when the size really changed
     lcdW = w;
+    lcdH = Math.round(w * qh / qw);
     screenEl.style.width = lcdW + 'px';
-    screenEl.style.height = Math.round(lcdW * 9 / 16) + 'px';
+    screenEl.style.height = lcdH + 'px';
     vhs?.resize();
   }
-  screenEl.style.transform = quadMatrix(lcdW, Math.round(lcdW * 9 / 16), q);
+  screenEl.style.transform = quadMatrix(lcdW, lcdH, q);
 }
 function layoutDeck() {
   if (cam) cam.inset.bottom = Math.max(44, innerHeight * 0.07); // the legal line + sound chip live down there
@@ -174,7 +189,7 @@ const setCol = (c) => { panel.dataset.col = c; };
 
 function renderIcons() {
   $('#m-icons').innerHTML = SECTIONS.map((s) => `<li><button type="button" class="osd-item m-ic" aria-label="${esc(s.label)}">`
-    + `${s.icon === 'etc' ? '<span class="etc">ETC</span>' : ICON(s.icon)}</button></li>`).join('');
+    + `${ICON(s.icon)}</button></li>`).join('');
 }
 function sectionItems(s) {
   if (s.id === 'pictures') return [{ kind: 'pics', label: 'MEMORY PLAY', val: `${PICTURES.length} PIC` }];
@@ -184,25 +199,45 @@ function sectionItems(s) {
       : { kind: 'legal', label: k.toUpperCase() }));
     return [{ kind: 'about', label: 'ABOUT' }, ...contactLinks().map((c) => ({ kind: 'link', label: c.label, val: c.value, href: c.href })), ...legal];
   }
-  return TAPES.filter((t) => t.section === s.id).map((t) => ({ kind: 'tape', tape: t, label: t.title, val: `${t.year}  ${fmtShort(t.dur)}` }));
+  // like a file browser: one folder per client (in film order), its films beneath it when open, loose films after
+  const tapes = TAPES.filter((t) => t.section === s.id);
+  const tapeItem = (t, sub = false) => ({ kind: 'tape', tape: t, sub, label: t.title, val: `${t.year}  ${fmtShort(t.dur)}` });
+  const clients = [...new Set(tapes.map((t) => t.client).filter(Boolean))];
+  return [
+    ...clients.flatMap((c) => {
+      const films = tapes.filter((t) => t.client === c);
+      return [{ kind: 'folder', client: c, label: c, val: `${films.length}x TAPE${films.length > 1 ? 'S' : ''}` },
+        ...(c === openFolder ? films.map((t) => tapeItem(t, true)) : [])];
+    }),
+    ...tapes.filter((t) => !t.client).map((t) => tapeItem(t)),
+  ];
 }
+let openFolder = null; // one client folder open at a time, so the list stays inside the panel
 function renderItems() {
   const s = SECTIONS[secIdx];
   $('#m-title').textContent = s.label;
   items = [...sectionItems(s), { kind: 'ret', label: 'RETURN' }];
   $('#m-items').innerHTML = items.map((it) => {
     const now = it.tape && it.tape === current && live() ? ICON('play') : '';
-    const inner = `<span class="lbl">${it.kind === 'ret' ? ICON('ret') : ''}${now}${esc(it.label)}</span>${it.val ? `<span class="val">${esc(it.val)}</span>` : ''}`;
+    const open = it.kind === 'folder' && it.client === openFolder;
+    const icon = it.kind === 'ret' ? ICON('ret') : it.kind === 'folder' ? ICON(open ? 'folder-open' : 'folder') : it.sub ? ICON('dot') : '';
+    const inner = `<span class="lbl">${icon}${now}${esc(it.label)}</span>${it.val ? `<span class="val">${esc(it.val)}</span>` : ''}`;
     return it.href
       ? `<li><a class="osd-item" href="${esc(it.href)}"${extAttr(it.href)}>${inner}</a></li>`
-      : `<li><button type="button" class="osd-item">${inner}</button></li>`;
+      : `<li><button type="button" class="osd-item${it.sub ? ' sub' : ''}"${it.kind === 'folder' ? ` aria-expanded="${open}"` : ''}>${inner}</button></li>`;
   }).join('');
+}
+function toggleFolder(client) {
+  openFolder = openFolder === client ? null : client;
+  renderItems();
+  itemsCtl.select(items.findIndex((it) => it.kind === 'folder' && it.client === client), { silent: true, force: true });
 }
 
 const icons = listCtl($('#m-icons'), {
   onSelect: (b, i) => {
     if (i === secIdx) return;
     secIdx = i;
+    openFolder = null;
     renderItems();
     itemsCtl.select(0, { focus: false, silent: true, force: true });
   },
@@ -214,6 +249,7 @@ const itemsCtl = listCtl($('#m-items'), {
     const it = items[i];
     if (!it) return;
     if (it.kind === 'tape') { sfx.confirm(); play(it.tape); }
+    else if (it.kind === 'folder') { sfx.tick(); toggleFolder(it.client); }
     else if (it.kind === 'pics') { sfx.confirm(); openPictures(); }
     else if (it.kind === 'about') { sfx.confirm(); setPage('about'); }
     else if (it.kind === 'ret') { sfx.tick(); setCol('icons'); icons.select(secIdx, { silent: true, force: true }); }
@@ -268,7 +304,8 @@ async function enterMenu(typeIn) {
   renderItems();
   holdPreview = typeIn && !reduced;
   icons.select(secIdx, { focus: false, silent: true, force: true });
-  itemsCtl.select(Math.min(itemsCtl.sel, items.length - 1), { focus: !touch && !typeIn, silent: true, force: true });
+  const cur = items.findIndex((it) => it.tape && it.tape === current); // back out of a film: its row stays highlighted
+  itemsCtl.select(cur >= 0 ? cur : Math.min(itemsCtl.sel, items.length - 1), { focus: !touch && !typeIn, silent: true, force: true });
   if (!holdPreview) return;
   // the menu writes itself in, line by line
   const els = [$('#m-title'), ...$$('#m-icons li'), ...$$('#m-items li'), $('#page-menu .m-end'), $('#page-menu .m-stby')];
@@ -317,6 +354,7 @@ async function zoom(on) {
 }
 // pick a film: it starts on the LCD while the camera moves in. The one already running just moves back in.
 function play(tape, { link = false } = {}) {
+  if (tape.client) openFolder = tape.client; // so its folder is open when you come back out
   if (tape === current && live()) setPage('play', { resume: true });
   else setPage('play', { tape, link });
   zoom(true);
@@ -705,7 +743,9 @@ async function runViewfinder() {
   if (alive()) scr.classList.add('ready');
 }
 
-// click: the picture zooms out, lands exactly on the camcorder's LCD and dissolves into it; the menu writes itself in
+// click: the camera starts moved in on the camcorder's LCD, right where the picture is, and pulls back; the picture
+// rides the LCD the whole way, so the camcorder comes along with it. Then it dissolves into the LCD and the menu types in
+let ride = null; // while leaving: keeps the picture on the moving LCD, run from cam.onFrame (same frame as the render)
 async function exitViewfinder() {
   if (state !== 'vf') return;
   gesture();
@@ -713,28 +753,39 @@ async function exitViewfinder() {
   sfx.click();
   if (!cam || reduced) { vfVideo.pause(); return enterDeck({ typeIn: !reduced }); }
   setState('out');
-  // the camcorder is set up behind the viewfinder first, so the landing spot is known
   layoutDeck();
-  cam.jumpToDeck();
+  cam.jumpToDeck(true);
   cam.start();
   screenEl.classList.add('lcd');
   screenEl.hidden = false;
   pinLCD(true);
   if (vhs) { vhs.resize(); vhs.start(); vhs.set('uPost', 1); vhs.setVideo(false); vhs.set('uTint', 1); }
   const scr = $('#vf .vf-scr');
-  const from = scr.getBoundingClientRect(), to = screenEl.getBoundingClientRect();
-  const box = (r, radius, feather) => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', borderRadius: radius, '--feather': feather });
-  sfx.whoosh(0.9);
-  // the picture shrinks in the dark; only once it sits on the LCD does the black lift off the camcorder
-  const shrink = scr.animate([box(from, getComputedStyle(scr).borderRadius, '0%'), box(to, '2px', '10%')], { duration: 1000, easing: 'cubic-bezier(.65, 0, .35, 1)', fill: 'forwards' });
-  await shrink.finished;
-  const reveal = $('#vf').animate([{ backgroundColor: '#030202' }, { backgroundColor: 'rgba(3, 2, 2, 0)' }], { duration: 550, easing: 'ease-in-out', fill: 'forwards' });
-  const dissolve = scr.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, delay: 400, easing: 'ease-out', fill: 'forwards' });
+  const from = scr.getBoundingClientRect(), r0 = parseFloat(getComputedStyle(scr).borderRadius) || 0;
+  const t0 = performance.now();
+  // the first 400 ms ease the viewfinder box onto the LCD's rectangle (square-on: corners 0 and 2), then it's locked
+  ride = () => {
+    const [[x0, y0], , [x2, y2]] = cam.screenQuad();
+    const s = ease.inOutCubic(clamp((performance.now() - t0) / 400));
+    const mix = (a, b) => a + (b - a) * s;
+    Object.assign(scr.style, {
+      left: mix(from.left, x0) + 'px', top: mix(from.top, y0) + 'px',
+      width: mix(from.width, x2 - x0) + 'px', height: mix(from.height, y2 - y0) + 'px', borderRadius: mix(r0, 2) + 'px',
+    });
+    scr.style.setProperty('--feather', mix(0, 3) + '%');
+  };
+  ride();
+  // the black lifts as the move starts, so the camcorder is there around the picture from the first frame
+  const reveal = $('#vf').animate([{ backgroundColor: '#030202' }, { backgroundColor: 'rgba(3, 2, 2, 0)' }], { duration: 400, easing: 'ease-out', fill: 'forwards' });
+  if (!(await cam.zoom(0)) || state !== 'out') return;
+  const dissolve = scr.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, easing: 'ease-out', fill: 'forwards' });
   await dissolve.finished;
   if (state !== 'out') return;
   vfVideo.pause();
   enterDeck({ typeIn: true });
-  for (const a of [shrink, reveal, dissolve]) a.cancel(); // #vf is display:none now, so this is invisible
+  ride = null;
+  for (const a of [reveal, dissolve]) a.cancel(); // #vf is display:none now, so this is invisible
+  scr.removeAttribute('style');
 }
 
 // ACT 2: home. The menu on the camcorder's LCD.
@@ -774,6 +825,7 @@ window.addEventListener('hashchange', () => { const r = parseHash(); if (r && st
 window.addEventListener('pointerdown', gesture, { capture: true });
 $('#vf').addEventListener('click', exitViewfinder);
 $('#mute').addEventListener('click', toggleMute);
+$('#nv').addEventListener('click', toggleNV);
 for (const b of $$('[data-legal]')) b.addEventListener('click', openLegal);
 screenEl.addEventListener('pointermove', poke);
 screenEl.addEventListener('pointerdown', poke);
@@ -796,6 +848,7 @@ window.addEventListener('keydown', (e) => {
   const k = e.key;
   const onButton = document.activeElement?.matches?.('button, a');
   if (k === 'm' || k === 'M') { toggleMute(); return; }
+  if (k === 'n' || k === 'N') { toggleNV(); return; }
   gesture();
   if (state === 'vf') {
     if (k === 's' || k === 'S' || ((k === 'Enter' || k === ' ') && !onButton)) { e.preventDefault(); exitViewfinder(); }
@@ -838,14 +891,18 @@ async function boot() {
   try { [camMod, vhsMod] = await Promise.all([import('./camcorder.js'), import('./vhs.js')]); } catch (err) { console.error(err); }
   await fontP;
   try { vhs = new vhsMod.VHS($('#vhs'), video, BLUE); } catch (err) { vhs = null; screenEl.classList.add('nogl'); console.warn('VHS shader unavailable', err); }
-  try { cam = new camMod.Camcorder($('#cam3d'), { reduced, blue: BLUE }); } catch (err) { cam = null; app.classList.add('no3d'); console.warn('3D camcorder unavailable', err); }
-  if (cam) cam.onFrame = () => { if (state === 'deck' || state === 'zoom' || state === 'moving') pinLCD(); };
+  try { cam = new camMod.Camcorder($('#cam3d'), { reduced }); await cam.ready; } catch (err) { cam = null; app.classList.add('no3d'); console.warn('camcorder unavailable', err); }
+  if (cam) cam.onFrame = () => {
+    if (state === 'deck' || state === 'zoom' || state === 'moving' || state === 'out') pinLCD();
+    if (state === 'out') ride?.();
+  };
   // warm up under the loader: compile shaders + upload textures now, not on the click that starts the zoom-out
   // (the screen is laid out and pinned here too; it sits under the opaque viewfinder until the zoom-out)
-  if (cam) { layoutDeck(); cam.jumpToDeck(); screenEl.classList.add('lcd'); screenEl.hidden = false; pinLCD(true); cam.renderer.render(cam.scene, cam.camera); }
+  if (cam) { layoutDeck(); cam.jumpToDeck(); screenEl.classList.add('lcd'); screenEl.hidden = false; pinLCD(true); cam.draw(); }
   if (vhs) { vhs.set('uTint', 1); vhs.renderer.render(vhs.scene, vhs.cam); }
   initAudio(); // the AudioContext costs ~100 ms to create: do it here (it starts suspended), the first click only resumes it
   applyFx();
+  applyNV();
   clearInterval(creep);
   const left = 1200 - (performance.now() - t0);
   if (left > 0) await wait(left);

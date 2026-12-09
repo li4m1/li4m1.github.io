@@ -2,8 +2,8 @@
 
 A video portfolio that *is* a late-90s Handycam-style camcorder (homage: no real brand, logo or model
 number). The intro film loops near full-screen, framed like a viewfinder, with the yellow pixel title
-"cosmo.sol / productions". A click cuts to the operator's view (out of the viewfinder, looking the same way):
-the flip-out LCD square-on in the middle of the screen, a camcorder-style MENU on it (sections in the icon
+"cosmo.sol / productions". A click pulls back out of the picture with the camcorder already around it, into the operator's view:
+the flip-out LCD square-on (left of centre on wide windows, the silver body with its buttons on the right), a camcorder-style MENU on it (sections in the icon
 column, their films in the list). Pick a film: it starts on the LCD and the camera moves in until the screen
 fills the window. Click the picture: the camera moves back out, the film keeps playing under the menu.
 Design spec + research: `BRIEF.md` (v2.x sections at the end).
@@ -47,10 +47,10 @@ tape chain can't read cross-origin video. YouTube/Vimeo links can't go through t
 | Where | Input |
 |---|---|
 | Intro | click / tap anywhere, Enter / Space / S |
-| Menu | ▲▼ in a column, ◀ ▶ switch icons ↔ list, Enter / click / tap = play |
+| Menu | ▲▼ in a column, ◀ ▶ switch icons ↔ list, Enter / click / tap = play, or open / close a client folder |
 | Film (moved in) | click the picture / MENU / Esc = back out (keeps playing). Space/K play·still, → / L FF, ← / J REW, S / STOP = stop, F tape FX (LIGHT / HEAVY / CLEAN), scrub bar |
 | Pictures | ◀ ▶, Enter opens, Esc = index → back out |
-| Anywhere | M mute |
+| Anywhere | M mute, N night vision (UI only: yellow → green, text + blue field → pink) |
 
 Share links: `…/#/tape/03`, `#/pictures`, `#/about`, `#/menu/commercial`, `#/contact`.
 
@@ -59,7 +59,7 @@ Share links: `…/#/tape/03`, `#/pictures`, `#/about`, `#/menu/commercial`, `#/c
 | File | Role |
 |---|---|
 | `app.js` | state machine (vf → deck ⇄ moving ⇄ zoom), LCD pinning, menu, play, pictures, routing |
-| `camcorder.js` | Three.js camcorder (procedural), ~420-line render upscaled with hard pixels, flip-out LCD, the one camera move (in/out) |
+| `camcorder.js` | the camcorder = cut-out photo `assets/camcorder.png` on a 2D canvas (screen opening = where `#screen` is pinned), the one camera move (in/out) |
 | `vhs.js` | the tape: one WebGL pass (YIQ luma/chroma split, chroma smear+delay, ringing, TBC wobble, tracking, head-switch, dropouts, snow/V-roll, STILL/FF/REW) |
 | `sfx.js` | every sound synthesized in WebAudio + the tape-audio chain (wow/flutter, band-limit, hiss) |
 | `tapes.js` | all content |

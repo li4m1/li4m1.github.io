@@ -45,19 +45,20 @@ export const CREATOR = {
 };
 
 // The camcorder menu: one icon per section, like the old CAMERA SET / LCD SET / ETC pages.
-// `icon` = a symbol id in index.html (#i-<icon>).
+// `icon` = a symbol id in index.html (#i-<icon>); short words (9:16, ETC) are pixel symbols too.
 export const SECTIONS = [
   { id: 'music', label: 'MUSIC VIDEO', icon: 'note' },
-  { id: 'clothing', label: 'CLOTHING', icon: 'cut' },
-  { id: 'live', label: 'LIVE SHOW', icon: 'mic' },
-  { id: 'edits', label: 'EDITS', icon: 'tv' },
+  { id: 'clothing', label: 'FASHION', icon: 'shirt' },
+  { id: 'live', label: 'SHOW', icon: 'mic' },
+  { id: 'edits', label: 'EDITS', icon: 'cut' },
   { id: 'bestof', label: 'BEST OF', icon: 'star' },
-  { id: 'reel', label: 'REEL', icon: 'tape' },
+  { id: 'reel', label: 'REEL', icon: '916' },
   { id: 'pictures', label: 'PICTURES', icon: 'photo' },
   { id: 'etc', label: 'ETC', icon: 'etc' },
 ];
 
 // One object per film, newest first within a section. `section` = a SECTIONS id. Generated from the encode manifest.
+// `client` (optional) = the client's folder in the menu; films without one are listed loose under the folders.
 export const TAPES = [
   { id: '01', section: 'music', title: 'VITTEL', year: 2026, dur: 115.80,
     src: 'assets/films/mv-vittel-musikvideo-done.mp4', poster: 'assets/films/mv-vittel-musikvideo-done.jpg' }, // MV/Vittel musikvideo done.m4v
@@ -71,9 +72,9 @@ export const TAPES = [
     src: 'assets/films/mv-big-50-freestyle-musikvideo.mp4', poster: 'assets/films/mv-big-50-freestyle-musikvideo.jpg' }, // MV/Big 50 Freestyle Musikvideo.mov
   { id: '06', section: 'music', title: 'LUCI GIDI · ASPHALT 2', year: 2025, dur: 145.77,
     src: 'assets/films/mv-luci-gidi-aspahlt-2-ohne-fehler.mp4', poster: 'assets/films/mv-luci-gidi-aspahlt-2-ohne-fehler.jpg' }, // MV/Luci Gidi Aspahlt 2 ohne fehler.mov
-  { id: '07', section: 'clothing', title: 'ELSTAR BERLIN', year: 2026, dur: 19.37,
+  { id: '07', section: 'clothing', client: 'ELSTAR', title: 'ELSTAR BERLIN', year: 2026, dur: 19.37,
     src: 'assets/films/clothing-elstar-berlin-vinal-logo-version.mp4', poster: 'assets/films/clothing-elstar-berlin-vinal-logo-version.jpg' }, // Clothing/Elstar Berlin Vinal logo version !.mp4
-  { id: '08', section: 'clothing', title: 'ELSTAR PARIS', year: 2026, dur: 18.40,
+  { id: '08', section: 'clothing', client: 'ELSTAR', title: 'ELSTAR PARIS', year: 2026, dur: 18.40,
     src: 'assets/films/clothing-elstar-paris-v2.mp4', poster: 'assets/films/clothing-elstar-paris-v2.jpg' }, // Clothing/Elstar Paris V2.m4v
   { id: '09', section: 'live', title: 'AFTERMOVIE 21.11', year: 2026, dur: 66.86,
     src: 'assets/films/liveshow-aftermovie-show-21-11-4k.mp4', poster: 'assets/films/liveshow-aftermovie-show-21-11-4k.jpg' }, // LiveShow/Aftermovie show 21.11 4k.m4v

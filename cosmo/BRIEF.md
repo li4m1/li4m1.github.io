@@ -207,3 +207,114 @@ with warm out-of-focus ring reflections.
 - Feathered edges during the exit: a mask whose falloff (registered --feather, 0% → 10%) tweens with the shrink, so there is no hard rectangle and no jump at the click.
 - Menu preview (12-03): the highlighted film plays muted + looped behind the menu (debounced 160 ms). The film already running stays running when you come back out; highlighting another one replaces it.
 - Real films (12-03): 28 films from cosmo.sol's Drive "Website" folder, sections = their folders (MUSIC VIDEO, CLOTHING, LIVE SHOW, EDITS, BEST OF, REEL; Commercials was empty). Encoded to assets/films (166 MB). Placeholder Prelinger films removed.
+
+### v2.4 — camcorder attached on the exit + new body after Liam's ref photo (2026-12-09)
+
+- Exit: the screen no longer flies alone in the dark. Click → the 3D camera jumps to the moved-in view (LCD fills the
+  window, where the picture is) and dollies back out (`cam.zoom(0)`); the picture is pinned to the LCD every frame
+  (`ride` in `cam.onFrame`, same frame as the render), easing from its viewfinder box onto the LCD in the first 400 ms.
+  The black lifts in 400 ms as the move starts, so the camcorder is around the picture from the start. Then the
+  picture dissolves (0.4 s) into the blue LCD. Feather now 0 → 3% (10% read as a blue glow on the device).
+- Model after Liam's ref (handheld greenscreen photo: silver body, flip-out panel seen from behind-left): chunky matte
+  grey panel with a dark frame round the glass + dots along the top, mid-grey hinge block, the left side = pale recess,
+  dark button field with 6×5 square silver buttons, vent slots, a long round top housing with a black label-maker
+  sticker reading `CREATOR.name` (the ref's own sticker text is not copied). "Hi8 / VIDEO CAMERA RECORDER" side print gone.
+- Home framing (wide windows): FOV 30 → 40, screen 46% of the height, shifted (not panned, still square-on) to 40% of
+  the width so the body shows on the right; screen a little low like the ref. Phones unchanged (screen ~full width,
+  body off to the right). Light neutralised: rim #6f86ff → #dfe5f5, screen glow 2.2 → 0.7, kick 0.9 → 0.5.
+- Not built: the hand holding it (procedural hand would look wrong), 4:3 screen (kept 16:9 for the films + menu).
+- Menu (12-09, Liam): CLOTHING → FASHION (T-shirt icon), LIVE SHOW → SHOW (angled hand mic), EDITS = scissors,
+  REEL = text icon "9:16" (SECTIONS `text`, like ETC), MUSIC VIDEO = double note. Section ids unchanged (old links work).
+
+### v2.5 — "copy it almost 1:1" + "monitor way bigger" (2026-12-09, Liam)
+
+- Panel proportions measured off the ref photo (`FR/BL/BR/BT/BB` in camcorder.js): dark frame round the glass, thick
+  side bezels (hinge side thickest), thin top/bottom, glass off-centre; 5 dots on the top bezel, groove on the hinge
+  side; matte grey-blue plastic. Body side front → back: stacked hinge (blue-grey caps round a dark block), slatted
+  vent, darker silver plate with 2 small keys + a pill and 5×4 keys sunk in dark wells (one "+"). Big round top housing
+  with a silver ring at its front, sticker on its upper left. Graphite grip under the back. Screen stays 16:9.
+- Geometry trick for the ref's angle: panel swung open past 90° (`OPEN` = −90° − 0.9 rad) and tilted up (`TILT`);
+  the camera stays square-on to the glass, so the screen is still a straight rectangle while the body's side faces
+  the operator at an angle, like the photo.
+- Screen size wins over the full 1:1 framing (Liam: "the main thing where the action plays"): wide home view =
+  screen 58% of the band height / 60% of the width, its left edge near the window's left (panel bezel runs off), the
+  hinge, vent and first key columns show on the right. The whole body as in the photo would need the screen at
+  ~40% of the height. Vent + key plate sit 0.1 nearer the hinge than in the ref so the keys make it into frame.
+- Light: key 2.3 → 1.6, environment 0.6 → 0.45, screen glow reach 3 → 1.2 (it tinted the body lavender), body a
+  shade darker. FOV 34.
+- Menu: REEL icon is now a pixel symbol `#i-916` (12×5 px, same pixel size as the other icons), not text.
+- Client folders (12-09, Liam): in each section the list works like a file browser: one folder per `client` (pixel
+  folder icon, closed/open, "2x TAPES" in the readout), its films indented beneath it when open (one open at a time, so the list fits),
+  films without a client loose below. Playing a film opens its folder, so it is still there when you back out.
+  Only ELSTAR (07, 08) is filled in: the Drive had no client folders and the rest would be guesses. Needs the real
+  client per film from cosmo.sol (set `client:` in tapes.js).
+
+### v2.6 — the camcorder IS the ref photo + night vision (2026-12-09, Liam)
+
+- "Just copy it, drop the current look": the procedural Three.js model is gone (and vendor/RoundedBoxGeometry +
+  RoomEnvironment with it; Three stays for the VHS shader). `camcorder.js` now draws `assets/camcorder.png` on the
+  #cam3d canvas (no pixelation) with the same API as before (screenQuad / jumpToDeck / zoom / start / inset / onFrame),
+  so menu, films and the intro exit are unchanged. The move = a zoom about the screen (scale geometric, centre linear).
+- Asset prep (offline, free): ref 750² → 2× lanczos → ffmpeg `perspective` (sense=destination) so the measured screen
+  quad TL 246,315 TR 479,308 BR 479,467 BL 255,486 becomes an exact 4:3 rect → keyed (green minus max(r,b), soft 25–75,
+  despill g ≤ max(r,b)) → screen opened (alpha 0) → cropped to 1110×1158; screen opening at 108,276–572,624. The photo
+  owner's sticker text is painted over at load and `CREATOR.name` written on it (+ grain).
+- The LCD is now 4:3 (the photo's); #screen takes the opening's shape (pinLCD), 16:9 films letterbox inside it.
+- Home view: screen 52% of the band height, centred at 63% of it (low, room above: Liam), panel's left edge at 4% of
+  the width, the photo's cut right/bottom edges kept off-screen. The body is taller than the window at this size (it's
+  close to the lens in the photo), so its top runs off top-right; phones: screen 94% of the width.
+- Open: the photo is 750 px, upscaled ~2.7× at home → soft; and it's someone else's photo (rights) — for going live,
+  replace it with an own high-res shot or a generated one (credits: ask Liam first). The hand in the photo's corner is
+  off-screen in practice.
+- Night vision (chip left of SOUND, key N, remembered): `#app.nv` swaps the theme variables (yellow → green, text →
+  pink, blue → pink) and `vhs.setBlue()` turns the OSD field pink; films untouched. Text colour is restated on #app
+  because body computed it from the old value. Phones: the chip sits above SOUND.
+
+### v2.7 — bigger screen, left edge filled, cleaned asset, monitor + body as layers (2026-12-09, Liam)
+
+- Asset cleaned (offline, free): same geometry as v2.6, but the source is denoised first (ffmpeg `nlmeans=s=6:p=9:r=19`
+  at 750², before the upscale), `unsharp=7:7:0.8` after the crop, and the alpha edge pulled in ~1.5 px (erosion + blur
+  + re-threshold) so the green fringe on the silhouette is gone. Rebuild = the v2.6 pipeline with those three filters;
+  the RGB is rebuilt from ref.jpg, the alpha taken from the previous cutout (identical geometry, mean diff 0.5/255).
+- Screen opening re-measured: the keyed hole is 104–576 × 270–634, larger than the old 108,276–572,624 rect (most at
+  the bottom), which let the page background show around the screen. `SCR` is now the measured hole + 1 px
+  (103,269–577,635, ~1.30:1); #screen takes that shape, films fit by aspect inside (vhs.js `cover`).
+- Landscape home view: the monitor fills 88% of the band height with its bottom on the floor (screen ~58% of the
+  window height at 16:10, was ~50%), and bleeds 1.2% off the window's LEFT edge (no gap there). Portrait unchanged.
+- Monitor and body are two layers built at load (`MONITOR` outline in camcorder.js: exact along the housing above it
+  and the hinge on its right, generous elsewhere). The body is drawn `GAP` = 130 image px further left, sliding in
+  under the monitor, which closes the photo's hinge gap; the body layer has the monitor cut out. GAP is the one
+  number to tune.
+- The photo ends just past the hinge, so on wide windows the camcorder scales up until the body reaches the right
+  edge (the monitor's top runs off the window; its bottom stays above the legal line + chips). Past that the body
+  slides back out from under the monitor a little (`view.gap`, tweened with the zoom). Beyond ~2.2:1 the photo's cut
+  edge still shows: only a wider photo fixes that. (A fade-out of the photo's right end was tried: Liam, "weirdly
+  faded" — removed.)
+- Menu: folder count reads "2x TAPES" in the usual readout. ETC is now a pixel symbol `#i-etc` (3×5 letters like
+  `#i-916`); the text-icon path (`text:` in SECTIONS) is gone.
+
+### v2.8 — 16:9 monitor rebuilt from the photo, body at the buttons, films full-window (2026-12-09, Liam)
+
+- The 4:3 opening letterboxed every film ("not 16:9 anymore, black bars"). The monitor layer is now rebuilt 16:9 at
+  load, from the photo's own pixels: one screw-to-screw strip of the bezel (x 293–419, centred on a screw, screws stay
+  evenly spaced) is copied in, column by column stretched to the panel's measured edges at the seam and faded in over
+  12 px; then 32 rows (y 341–372, the best-matching seam, clear of the slot mark) are taken out. Opening 600 × 338.
+  `SCR`/`PANEL` are in the rebuilt monitor's space, `STICKER`/`MONITOR`/body in the photo's (see camcorder.js).
+- Body slid in 275 px (`GAP`): the hinge is covered and the monitor's edge sits by the buttons (Liam).
+- Home view: monitor = 84% of the band height, bottom on the floor, room above (Liam: "leave space at the top"), left
+  edge bleeding off. Wider windows scale up to reach the right edge but keep ≥ 10% of the height free above the
+  monitor; past that the body slides back out a bit (`view.gap`). Beyond ~2:1 the photo's cut edge shows (shortcut —
+  a wider photo would fix it).
+- Playing = the film fills the window: the zoom covers the window with the screen (`max` instead of `min`) and
+  `screenQuad()` clips to the window, so #screen becomes the window and the film fills it (vhs `cover`); the
+  corner readouts sit in the window's corners. `pinLCD(true)` at the end of the move lays it out at that size.
+- Same day, round 2 (Liam: "even on the left and right", "too much of the body visible"): the right bezel is trimmed
+  to the left one's width (52 px out at x 620–672, between the last screw and the slot mark; `TRIM`), the monitor's
+  left edge counts from x 13 (where its straight part ends) and overlaps the window edge by 2 px, so both bezels show
+  ~92 px. Landscape layout is now width-led: the monitor reaches 94% of the window width (a strip of body beside it),
+  unless that would leave less than 7% of the height free above it; on wider windows that wins, more body shows,
+  and the body slides back out from under the monitor as needed to reach the right edge.
+- Menu, from Liam's photo of the real CAMERA SET screen: the headline sits on a light grey bar at the panel's top
+  edge, and the panel has no background above the icon column (that corner is cut out, the picture shows through):
+  `.m-panel`'s background is two rects instead of one. Films inside a client folder are marked with a 2×2-pixel dot
+  (`#i-dot`) instead of the └ branch.

@@ -1,396 +1,233 @@
-// The physical camcorder: a procedural silver Hi8 palmcorder (homage, no real brand) with its LCD flipped out,
-// seen from the operator's side. One camera move: in to the LCD and back out.
-// Axes: lens points +x, up +y, the operator's LEFT side (LCD side) is −z.
-import * as THREE from 'three';
-import { RoundedBoxGeometry } from './vendor/RoundedBoxGeometry.js';
-import { RoomEnvironment } from './vendor/RoomEnvironment.js';
+// The camcorder: Liam's reference photo, cut out (green keyed away, straightened so its screen is a square-on
+// rectangle, screen opened up) and drawn on a 2D canvas. The site's own #screen is pinned into that opening.
+// One camera move: in to the screen and back out, a zoom about the screen.
+// The asset was prepared offline (ffmpeg perspective + a keying pass); see BRIEF.md v2.6.
 import { sfx } from './sfx.js';
 import { CREATOR } from './tapes.js';
 import { tween, ease, lerp } from './util.js';
 
-const SW = 1.12, SH = 0.63;         // the LCD's screen, 16:9 (world units)
-const PW = SW + 0.22, PX = -(PW / 2 + 0.02); // panel width, panel centre (it hangs off the hinge at x = 0)
-const OPEN = -Math.PI / 2;      // panel square to the body: screen faces the operator, same way the viewfinder looks
-const LINES = 420;
-const V = (x, y, z) => new THREE.Vector3(x, y, z);
-const deg = THREE.MathUtils.degToRad;
-
-// ---------- textures drawn on canvas ----------
-function canvasTex(w, h, draw, { srgb = true } = {}) {
+const IMG = { src: 'assets/camcorder.png', w: 1110, h: 1158 };
+// The monitor is rebuilt 16:9 at load (Liam): one screw-to-screw stretch of its bezel copied in (screws at x 105, 231,
+// 354, 484, 613), a band of rows taken out where the bezel above and below matches best. SCR and PANEL are in
+// that rebuilt monitor's space; STICKER, MONITOR and the body stay in the photo's.
+const WIDEN = { x0: 293, x1: 419 }, P = WIDEN.x1 - WIDEN.x0;
+const CUT = { y: 341, h: 32 };
+// and the right bezel trimmed to the left one's width (~92 px, Liam: even on both sides), between screw and slot mark
+const TRIM = { x0: 620, x1: 672 }, TW = TRIM.x1 - TRIM.x0;
+const MW = IMG.w + P - TW, MR = 720 + P - TW; // the rebuilt monitor layer's width, the monitor's right edge in it
+// the screen opening (measured, + 1-2 px over its edge so no background shows): 600 × 338, 16:9
+const SCR = { x0: 103, y0: 267, x1: 577 + P, y1: 637 - CUT.h };
+const SW = SCR.x1 - SCR.x0, SH = SCR.y1 - SCR.y0, SCX = (SCR.x0 + SCR.x1) / 2, SCY = (SCR.y0 + SCR.y1) / 2;
+const PANEL = { x0: 13, y0: 206, y1: 699 - CUT.h }; // the monitor's left (its straight part reaches 13), top and bottom edges
+const FADE = 12; // the copied strip fades in over this many px, so the bezel's shading doesn't step
+// the label-maker sticker on the top housing (the photo owner's text): painted over, cosmo.sol on it instead
+const STICKER = [[803, 126], [829, 74], [1110, 12], [1110, 84]];
+// the monitor's outline in the photo (generous where only background is around it, exact along the housing above and
+// the hinge on its right), and how far the body slides in under it: the hinge covered, the monitor's edge right by
+// the buttons (Liam)
+const MONITOR = [[-1, 140], [614, 140], [614, 203], [640, 204], [670, 205], [685, 210], [700, 216], [712, 226],
+  [718, 236], [720, 250], [720, 760], [-1, 760]];
+const GAP = 275;
+const trace = (g, pts, dx = 0) => {
+  g.beginPath();
+  pts.forEach(([x, y], i) => (i ? g.lineTo(x + dx, y) : g.moveTo(x + dx, y)));
+  g.closePath();
+};
+const layer = (paint, w = IMG.w) => {
   const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c);
-  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-function decal(w, h, draw) {
-  return new THREE.MeshStandardMaterial({ map: canvasTex(w, h, draw), transparent: true, roughness: 0.5, metalness: 0.2, depthWrite: false });
-}
-function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); }
-
-// ---------- a 640×480 screen (the LCD, and the tiny viewfinder CRT) ----------
-class Screen {
-  constructor(blue) {
-    this.blue = blue;
-    this.c = document.createElement('canvas');
-    this.c.width = 640; this.c.height = 360;
-    this.g = this.c.getContext('2d');
-    this.tex = new THREE.CanvasTexture(this.c);
-    this.tex.colorSpace = THREE.SRGBColorSpace;
-    this.tex.anisotropy = 8;
-    this.tex.center.set(0.5, 0.5);
-    this.off();
-  }
-  commit() { this.tex.needsUpdate = true; }
-  grid() {
-    const g = this.g;
-    g.fillStyle = 'rgba(5,8,40,0.14)';
-    for (let x = 0; x < 640; x += 3) g.fillRect(x, 0, 1, 360);
-    for (let y = 0; y < 360; y += 3) g.fillRect(0, y, 640, 1);
-  }
-  bg() { this.g.fillStyle = this.blue; this.g.fillRect(0, 0, 640, 360); }
-  off() { this.g.fillStyle = '#06070b'; this.g.fillRect(0, 0, 640, 360); this.commit(); }
-  text(str, x, y, size, align = 'left', color = '#e4ebef') {
-    const g = this.g;
-    g.font = `${size}px VCR`;
-    g.textAlign = align; g.textBaseline = 'top';
-    g.fillStyle = '#0b1020';
-    for (const [dx, dy] of [[2, 2], [2, 0], [0, 2], [-1, 0], [0, -1]]) g.fillText(str, x + dx, y + dy);
-    g.fillStyle = color;
-    g.fillText(str, x, y);
-  }
-  plain(label) {
-    this.bg();
-    if (label) this.text(label, 320, 158, 44, 'center');
-    this.grid(); this.commit();
-  }
-}
+  c.width = w; c.height = IMG.h;
+  paint(c.getContext('2d'));
+  return c;
+};
 
 export class Camcorder {
-  constructor(canvas, { reduced = false, blue = '#0a44e4' } = {}) {
+  constructor(canvas, { reduced = false } = {}) {
+    this.canvas = canvas;
+    this.g = canvas.getContext('2d');
     this.reduced = reduced;
-    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true }));
-    r.outputColorSpace = THREE.SRGBColorSpace;
-    r.toneMapping = THREE.NeutralToneMapping;
-    r.toneMappingExposure = 1.05;
-    this.scene = new THREE.Scene();
-    const pmrem = new THREE.PMREMGenerator(r);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0;
-    this.camera = new THREE.PerspectiveCamera(30, 1, 0.02, 100);
-    this.view = { pos: V(0, 0, 10), look: V(), fov: 30 };
-    this.rig = new THREE.Group();
-    this.scene.add(this.rig);
-    this.lcd = new Screen(blue);
-    this.panelAngle = 0;
-    this.idle = 0;               // 1 = slow float, 0 = locked (the DOM is pinned to the LCD, so it stays put)
     this.inset = { top: 0, bottom: 0 }; // px of the viewport the home view keeps clear (bottom chrome)
+    this.view = { s: 1, cx: 0, cy: 0, gap: GAP }; // image scale, where the screen's centre sits (CSS px), body slide
     this.gen = 0;
     this.mode = 'off';
     this.onFrame = null;
-    this.build();
-    this.addLights();
+    this.monitor = this.body = null;
+    this.dirty = true;
+    this.ready = this.load();
     this.resize();
-    window.addEventListener('resize', () => this.resize());
   }
 
-  // ---------------- model ----------------
-  build() {
-    const M = {
-      body: new THREE.MeshPhysicalMaterial({ color: '#b4b8bf', metalness: 0.55, roughness: 0.36, clearcoat: 0.4, clearcoatRoughness: 0.35 }),
-      dark: new THREE.MeshPhysicalMaterial({ color: '#2b2d33', roughness: 0.5, clearcoat: 0.25 }),
-      trim: new THREE.MeshPhysicalMaterial({ color: '#17181c', roughness: 0.55, clearcoat: 0.2 }),
-      bezel: new THREE.MeshStandardMaterial({ color: '#3b3d42', roughness: 0.85 }),
-      rubber: new THREE.MeshStandardMaterial({ color: '#0d0e10', roughness: 0.95, side: THREE.DoubleSide }),
-      chrome: new THREE.MeshStandardMaterial({ color: '#c9ccd3', metalness: 1, roughness: 0.22 }),
-      satin: new THREE.MeshStandardMaterial({ color: '#8d929b', metalness: 0.85, roughness: 0.38 }),
-      red: new THREE.MeshPhysicalMaterial({ color: '#b3121a', roughness: 0.3, clearcoat: 1 }),
-    };
-    this.M = M;
-    const add = (geo, mat, [x, y, z], parent = this.rig) => {
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(x, y, z);
-      parent.add(m);
-      return m;
-    };
-    const rb = (w, h, d, r) => new RoundedBoxGeometry(w, h, d, 5, r);
-    const cylX = (r1, r2, len, seg = 64) => new THREE.CylinderGeometry(r1, r2, len, seg).rotateZ(-Math.PI / 2);
-
-    // body, dark lower half, front bezel seam
-    add(rb(2.0, 1.05, 0.95, 0.14), M.body, [0, 0, 0]);
-    add(rb(1.9, 0.3, 0.96, 0.1), M.dark, [0, -0.39, 0]);
-    add(rb(0.06, 0.96, 0.86, 0.025), M.trim, [1.0, 0, 0]);
-
-    // stereo mic block on the top front
-    const grille = canvasTex(256, 256, (g, w, h) => {
-      g.fillStyle = '#111215'; g.fillRect(0, 0, w, h);
-      g.fillStyle = '#3a3d44';
-      for (let y = 6; y < h; y += 10) for (let x = (y / 10) % 2 ? 5 : 0; x < w; x += 10) g.fillRect(x, y, 4, 4);
-    });
-    add(rb(0.34, 0.1, 0.56, 0.04), new THREE.MeshStandardMaterial({ map: grille, roughness: 0.7, metalness: 0.4 }), [0.66, 0.57, 0.02]);
-
-    // top controls: zoom rocker + photo button
-    add(rb(0.22, 0.05, 0.12, 0.02), M.satin, [0.32, 0.55, 0.3]);
-    add(new THREE.CylinderGeometry(0.045, 0.045, 0.04, 32), M.satin, [0.36, 0.545, 0.12]);
-
-    // lens assembly
-    const lens = new THREE.Group();
-    lens.position.set(1.0, 0.02, 0.06);
-    this.rig.add(lens);
-    const prof = [[0, 0.03], [0.4, 0.03], [0.4, 0.07], [0.385, 0.09], [0.385, 0.52], [0.43, 0.6], [0.455, 0.68], [0.455, 0.7], [0.44, 0.7], [0.44, 0.64], [0, 0.64]]
-      .map(([r, a]) => new THREE.Vector2(r, a));
-    add(new THREE.LatheGeometry(prof, 96).rotateZ(-Math.PI / 2), M.trim, [0, 0, 0], lens);
-    add(cylX(0.43, 0.43, 0.035), M.chrome, [0.035, 0, 0], lens);
-    add(cylX(0.392, 0.392, 0.012), M.chrome, [0.24, 0, 0], lens);
-    const ribs = canvasTex(512, 32, (g, w, h) => {
-      g.fillStyle = '#808080'; g.fillRect(0, 0, w, h);
-      g.fillStyle = '#000';
-      for (let x = 0; x < w; x += 8) g.fillRect(x, 0, 4, h);
-    }, { srgb: false });
-    ribs.wrapS = THREE.RepeatWrapping;
-    add(cylX(0.398, 0.398, 0.14, 128), new THREE.MeshStandardMaterial({ color: '#111214', roughness: 0.9, bumpMap: ribs, bumpScale: 3 }), [0.38, 0, 0], lens);
-    const ringTex = canvasTex(1024, 1024, (g, w) => {
-      g.fillStyle = '#121317'; g.fillRect(0, 0, w, w);
-      g.translate(w / 2, w / 2);
-      g.font = '600 34px "Helvetica Neue", Arial, sans-serif';
-      g.fillStyle = '#d9dbe0'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      const txt = `OPTICAL 20× ZOOM  ·  1:1.6  f=2.5–50 mm  ·  ${CREATOR.model} VIDEO LENS  ·  Ø37  ·  `;
-      const R = w * 0.455;
-      let a = -Math.PI / 2;
-      for (const ch of txt) {
-        const step = g.measureText(ch).width / R;
-        g.save(); g.rotate(a + step / 2); g.translate(0, -R); g.fillText(ch, 0, 0); g.restore();
-        a += step;
+  async load() {
+    const img = new Image();
+    img.src = IMG.src;
+    await img.decode();
+    // the sticker swap is drawn once into an offscreen copy
+    const c = document.createElement('canvas');
+    c.width = IMG.w; c.height = IMG.h;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    g.save();
+    trace(g, STICKER);
+    g.clip();
+    g.fillStyle = '#151618';
+    g.fillRect(780, 0, 330, 140);
+    // the label runs up the housing at ~10°; letters a little soft like the photo
+    g.translate(850, 108);
+    g.rotate(-0.175);
+    g.filter = 'blur(0.7px)';
+    g.fillStyle = '#c9ccd1';
+    g.font = '400 31px "Helvetica Neue", Arial, sans-serif';
+    g.textBaseline = 'alphabetic';
+    g.fillText(CREATOR.name, 0, 0);
+    g.restore();
+    // the photo's grain over the patch, so it doesn't read as flat
+    g.save();
+    trace(g, STICKER);
+    g.clip();
+    for (let k = 0; k < 2600; k++) {
+      const v = Math.random() * 90 | 0;
+      g.fillStyle = `rgba(${v},${v},${v},.18)`;
+      g.fillRect(780 + Math.random() * 330, Math.random() * 140, 2, 2);
+    }
+    g.restore();
+    // two layers: the monitor (cut out, then rebuilt 16:9), and the body with the monitor cut away
+    const cut = layer((lg) => { trace(lg, MONITOR); lg.clip(); lg.drawImage(c, 0, 0); });
+    // the copied strip, column by column, each stretched to the panel's edges at the seam (the photo's panel is a
+    // touch taller to its right), its first FADE columns faded in over the original
+    const A = cut.getContext('2d').getImageData(0, 0, IMG.w, IMG.h).data;
+    const edges = (x) => { // the panel's top and bottom at column x (averaged over 5 columns)
+      let t = 0, b = 0;
+      for (let k = x - 2; k <= x + 2; k++) {
+        let y = 150;
+        while (A[(y * IMG.w + k) * 4 + 3] < 128) y++;
+        t += y / 5;
+        y = 760;
+        while (A[(y * IMG.w + k) * 4 + 3] < 128) y--;
+        b += (y + 1) / 5;
       }
+      return [t, b];
+    };
+    const n = P + FADE, x0 = WIDEN.x0 - FADE, [t0, b0] = edges(x0), [t, b] = edges(WIDEN.x1 - 1);
+    const strip = layer((lg) => {
+      for (let i = 0; i < n; i++) {
+        const st = lerp(t0, t, i / (n - 1)) - 3, sb = lerp(b0, b, i / (n - 1)) + 3;
+        lg.drawImage(cut, x0 + i, st, 1, sb - st, i, t - 3, 1, b - t + 6);
+      }
+      const fade = lg.createLinearGradient(0, 0, FADE, 0);
+      fade.addColorStop(0, 'rgba(0,0,0,1)');
+      fade.addColorStop(1, 'rgba(0,0,0,0)');
+      lg.globalCompositeOperation = 'destination-out';
+      lg.fillStyle = fade;
+      lg.fillRect(0, 0, FADE, IMG.h);
+    }, n);
+    const wide = layer((lg) => {
+      lg.drawImage(cut, 0, 0, WIDEN.x1, IMG.h, 0, 0, WIDEN.x1, IMG.h);
+      lg.drawImage(cut, WIDEN.x1, 0, TRIM.x0 - WIDEN.x1, IMG.h, WIDEN.x1 + P, 0, TRIM.x0 - WIDEN.x1, IMG.h);
+      lg.drawImage(cut, TRIM.x1, 0, IMG.w - TRIM.x1, IMG.h, TRIM.x0 + P, 0, IMG.w - TRIM.x1, IMG.h);
+      lg.drawImage(strip, WIDEN.x1 - FADE, 0);
+    }, MW);
+    const below = IMG.h - CUT.y - CUT.h;
+    this.monitor = layer((lg) => {
+      lg.drawImage(wide, 0, 0, MW, CUT.y, 0, 0, MW, CUT.y);
+      lg.drawImage(wide, 0, CUT.y + CUT.h, MW, below, 0, CUT.y, MW, below);
+    }, MW);
+    this.body = layer((lg) => {
+      lg.drawImage(c, 0, 0);
+      lg.globalCompositeOperation = 'destination-out';
+      trace(lg, MONITOR);
+      lg.fill();
     });
-    const ring = add(new THREE.RingGeometry(0.29, 0.44, 96), new THREE.MeshStandardMaterial({ map: ringTex, roughness: 0.6 }), [0.642, 0, 0], lens);
-    ring.rotation.y = Math.PI / 2;
-    const inner = canvasTex(512, 512, (g, w) => {
-      const gr = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
-      gr.addColorStop(0, '#000'); gr.addColorStop(0.35, '#07060f'); gr.addColorStop(0.6, '#140c2c');
-      gr.addColorStop(0.75, '#050812'); gr.addColorStop(0.9, '#0c1a26'); gr.addColorStop(1, '#020203');
-      g.fillStyle = gr; g.fillRect(0, 0, w, w);
-    });
-    const capR = 0.55, theta = Math.asin(0.29 / capR);
-    const glass = new THREE.SphereGeometry(capR, 64, 16, 0, Math.PI * 2, 0, theta).rotateZ(-Math.PI / 2);
-    add(glass, new THREE.MeshPhysicalMaterial({
-      map: inner, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02,
-      iridescence: 1, iridescenceIOR: 1.7, iridescenceThicknessRange: [180, 520],
-    }), [0.643 - capR * Math.cos(theta), 0, 0], lens);
-
-    // tally lamp (front) + power LED (left side, rear)
-    this.tally = add(new THREE.SphereGeometry(0.028, 16, 12), new THREE.MeshBasicMaterial({ color: '#3a0a0c' }), [1.03, 0.4, -0.33]);
-    this.led = add(rb(0.07, 0.03, 0.012, 0.005), new THREE.MeshBasicMaterial({ color: '#0d2014' }), [-0.78, 0.36, -0.478]);
-
-    // pull-out viewfinder tube + rubber eyecup, with its tiny screen inside
-    const vfY = 0.62, vfZ = -0.22;
-    add(rb(0.76, 0.27, 0.32, 0.1), M.body, [-0.92, vfY, vfZ]);
-    const cup = [[0.13, 0], [0.16, 0.05], [0.2, 0.16], [0.19, 0.19], [0.15, 0.15], [0.12, 0.05], [0.12, 0]].map(([r, a]) => new THREE.Vector2(r, a));
-    add(new THREE.LatheGeometry(cup, 48).rotateZ(Math.PI / 2), M.rubber, [-1.3, vfY, vfZ]);
-
-    // battery, REC button, mode dial
-    add(rb(0.22, 0.6, 0.78, 0.05), M.trim, [-1.08, -0.12, 0]);
-    add(cylX(0.08, 0.08, 0.05, 32), M.red, [-1.01, 0.3, 0.28]);
-    add(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 32).rotateX(Math.PI / 2), M.satin, [-0.7, 0.25, 0.49]);
-
-    // hand strap on the right
-    add(rb(1.28, 0.44, 0.07, 0.03), M.rubber, [0, -0.02, 0.535]);
-    add(rb(0.12, 0.2, 0.12, 0.03), M.trim, [0.68, -0.02, 0.5]);
-    add(rb(0.12, 0.2, 0.12, 0.03), M.trim, [-0.68, -0.02, 0.5]);
-
-    // left-side print behind the panel
-    const sidePrint = decal(512, 256, (g) => {
-      g.fillStyle = '#2b2d33';
-      g.font = '700 54px "Helvetica Neue", Arial, sans-serif';
-      g.fillText('Hi8', 20, 90);
-      g.font = '500 22px "Helvetica Neue", Arial, sans-serif';
-      g.fillText('VIDEO CAMERA RECORDER', 20, 140);
-      g.fillText(`${CREATOR.model}  ·  STEREO`, 20, 172);
-    });
-    const sp = add(new THREE.PlaneGeometry(0.5, 0.25), sidePrint, [-0.66, -0.05, -0.4772]);
-    sp.rotation.y = Math.PI;
-
-    // ---- the LCD panel: hinged at its front edge (y), and turns on its long axis (x) ----
-    const pivot = (this.pivot = new THREE.Group());
-    pivot.position.set(0.8, 0.08, -0.478);
-    this.rig.add(pivot);
-    add(new THREE.CylinderGeometry(0.035, 0.035, 0.6, 24), M.trim, [0.0, 0, -0.03], pivot);
-    const turn = (this.turnG = new THREE.Group());
-    turn.position.set(0, 0, -0.0345);
-    pivot.add(turn);
-    add(rb(PW, SH + 0.16, 0.065, 0.03), M.body, [PX, 0, 0], turn);
-    add(rb(SW + 0.1, SH + 0.08, 0.02, 0.012), M.bezel, [PX, 0, 0.034], turn);
-    add(rb(0.05, 0.22, 0.05, 0.015), M.trim, [PX - PW / 2 - 0.01, 0, 0], turn);
-    const brand = decal(1024, 576, (g, w, h) => {
-      g.fillStyle = '#2b2d33';
-      g.font = '700 110px "Helvetica Neue", Arial, sans-serif';
-      g.textAlign = 'center';
-      g.fillText(CREATOR.name, w / 2, h / 2 + 10);
-      g.font = '500 30px "Helvetica Neue", Arial, sans-serif';
-      g.fillStyle = '#4a4d55';
-      g.fillText(`${CREATOR.model}  ·  2.5" COLOUR LCD  ·  Hi8`, w / 2, h / 2 + 70);
-      g.fillRect(w / 2 - 150, h / 2 - 98, 300, 3);
-    });
-    const brandM = add(new THREE.PlaneGeometry(SW + 0.12, (SW + 0.12) * 9 / 16), brand, [PX, 0, -0.034], turn);
-    brandM.rotation.y = Math.PI;
-    this.screenMesh = add(new THREE.PlaneGeometry(SW, SH), new THREE.MeshBasicMaterial({ map: this.lcd.tex, toneMapped: false }), [PX, 0, 0.0455], turn);
-    this.glow = new THREE.PointLight('#3a5bff', 0, 3, 1.6);
-    this.glow.position.set(PX, 0, 0.4);
-    turn.add(this.glow);
+    this.dirty = true;
   }
 
-  addLights() {
-    this.key = new THREE.DirectionalLight('#ffffff', 0);
-    this.key.position.set(-3, 5, -3);
-    this.rim = new THREE.DirectionalLight('#6f86ff', 0);
-    this.rim.position.set(-4, 2.5, 3.5);
-    this.kick = new THREE.DirectionalLight('#dfe6ff', 0);
-    this.kick.position.set(1, 0.5, -5);
-    this.scene.add(this.key, this.rim, this.kick);
-  }
-  setLights(k) {
-    this.key.intensity = 2.3 * k;
-    this.rim.intensity = 2.2 * k;
-    this.kick.intensity = 0.9 * k;
-    this.scene.environmentIntensity = 0.6 * k;
+  get W() { return this.canvas.clientWidth || window.innerWidth; }
+  get H() { return this.canvas.clientHeight || window.innerHeight; }
+
+  // zoom 0 = home: the screen big (it's the stage), low in the window so there's room above it. zoom 1: the screen
+  // covers the window, just the film (Liam). The photo ends at its right and bottom edges (the body is cut there):
+  // those stay off-screen.
+  viewFor(zoom) {
+    const W = this.W, H = this.H;
+    const top = zoom ? 0 : this.inset.top, bot = zoom ? 0 : this.inset.bottom, useH = H - top - bot;
+    if (zoom) return { s: Math.max(H / SH, W / SW), cx: W / 2, cy: H / 2, gap: GAP };
+    if (W < H) {
+      const s = Math.min((0.72 * useH) / SH, (0.94 * W) / SW);
+      return { s, cx: W / 2, cy: Math.max(top + useH * 0.63, H - (IMG.h - SCY) * s), gap: GAP };
+    }
+    // landscape: the monitor runs from the window's left edge (2 px over it, so no gap: Liam) to 94% of the width,
+    // only a strip of body beside it (Liam: less body), its bottom on the floor (the legal line + chips stay on the
+    // dark), but at least 7% of the height stays free above it (Liam: room at the top). Where that wins (wide windows)
+    // more body shows, and if the body then falls short of the right edge it slides out from under the monitor.
+    // shortcut: beyond ~2:1 the photo's cut right edge shows; needs a wider photo (outpaint) to fix.
+    const bleed = 2, floor = top + useH - 0.015 * H, ph = PANEL.y1 - PANEL.y0;
+    const reach = MW - PANEL.x0; // the monitor's left edge to the body's right edge, body not slid in
+    const s = Math.min((0.94 * W + bleed) / (MR - PANEL.x0), (floor - top - 0.07 * H) / ph);
+    const gap = Math.max(0, Math.min(GAP, reach - (W + bleed) / s));
+    const cx = (SCX - PANEL.x0) * s - bleed;
+    const cy = Math.max(floor - (PANEL.y1 - SCY) * s, H - (IMG.h - SCY) * s);
+    return { s, cx, cy, gap };
   }
 
-  // ---------------- views ----------------
-  get aspect() { return this.camera.aspect; }
-  get W() { return this.renderer.domElement.clientWidth || window.innerWidth; }
-  get H() { return this.renderer.domElement.clientHeight || window.innerHeight; }
-  // measured with the idle float removed, so screen-space maths is exact
-  frameOf(mesh) {
-    const { position: p, rotation: r } = this.rig;
-    const saved = [p.clone(), r.clone()];
-    p.set(0, 0, 0);
-    r.set(0, 0, 0);
-    this.rig.updateMatrixWorld(true);
-    const c = new THREE.Vector3(), n = new THREE.Vector3();
-    mesh.getWorldPosition(c);
-    mesh.getWorldDirection(n);
-    p.copy(saved[0]);
-    r.copy(saved[1]);
-    this.rig.updateMatrixWorld(true);
-    return { c, n };
-  }
-  withPanel(angle, fn) {
-    const prev = this.pivot.rotation.y;
-    this.pivot.rotation.y = angle;
-    const out = fn();
-    this.pivot.rotation.y = prev;
-    return out;
-  }
-  // the operator's view, out of the viewfinder and looking the same way: the LCD square-on (a straight
-  // rectangle, no skew). zoom 0 = home (camcorder around the screen), 1 = moved in, the screen fills the window.
-  deckView(zoom = 0) {
-    return this.withPanel(OPEN, () => {
-      const { c, n } = this.frameOf(this.screenMesh);
-      const tan = Math.tan(deg(15));
-      const top = zoom ? 0 : this.inset.top / this.H, bot = zoom ? 0 : this.inset.bottom / this.H, useH = 1 - top - bot;
-      // screen share of height / width, whichever binds (phones: nearly full width already at home)
-      const fh = lerp(0.72, 0.98, zoom), fw = zoom ? 1 : this.aspect < 1 ? 0.94 : 0.8;
-      const d = Math.max(SH / (fh * useH * 2 * tan), SW / (fw * 2 * tan * this.aspect));
-      const look = c.clone();
-      look.y += (top - bot) * d * tan; // shift (not tilt) into the band above the chrome
-      return { pos: look.clone().addScaledVector(n, d), look, fov: 30 };
-    });
-  }
-  setView(v) { this.view = { pos: v.pos.clone(), look: v.look.clone(), fov: v.fov }; }
-
-  // between two views (lift bends the path into an arc; the zoom uses a straight line)
-  fly(to, ms, e, alive, lift = V(0, 0, 0)) {
-    const from = { pos: this.view.pos.clone(), look: this.view.look.clone(), fov: this.view.fov };
-    const ctrl = from.pos.clone().lerp(to.pos, 0.5).add(lift);
-    return tween(ms, (k) => {
-      const a = (1 - k) * (1 - k), b = 2 * (1 - k) * k, c = k * k;
-      this.view.pos.set(0, 0, 0).addScaledVector(from.pos, a).addScaledVector(ctrl, b).addScaledVector(to.pos, c);
-      this.view.look.lerpVectors(from.look, to.look, k);
-      this.view.fov = lerp(from.fov, to.fov, k);
-    }, e, alive);
-  }
-
-  // the LCD's four corners on screen (CSS px), clockwise from the visual top-left
+  // the screen opening's four corners on screen (CSS px), clockwise from the top-left, clipped to the window (zoomed
+  // in, the screen covers it, so the element becomes the window and the film fills it)
   screenQuad() {
-    this.sync();
-    const pts = [[-SW / 2, SH / 2], [SW / 2, SH / 2], [SW / 2, -SH / 2], [-SW / 2, -SH / 2]];
-    const v = new THREE.Vector3(), W = this.W, H = this.H;
-    return pts.map(([x, y]) => {
-      v.set(x, y, 0);
-      this.screenMesh.localToWorld(v);
-      v.project(this.camera);
-      return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H];
-    });
+    const { s, cx, cy } = this.view;
+    const x0 = Math.max(0, cx - (SW / 2) * s), x1 = Math.min(this.W, cx + (SW / 2) * s);
+    const y0 = Math.max(0, cy - (SH / 2) * s), y1 = Math.min(this.H, cy + (SH / 2) * s);
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
   }
 
-  // ---------------- loop ----------------
   resize() {
-    this.renderer.setPixelRatio(Math.min(1, LINES / this.H)); // ~PS2 line count, upscaled with hard pixels (CSS)
-    this.renderer.setSize(this.W, this.H, false);
-    this.camera.aspect = this.W / this.H;
-    this.camera.updateProjectionMatrix();
-    if (this.mode === 'deck' || this.mode === 'zoom') this.setView(this.deckView(this.mode === 'zoom' ? 1 : 0));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.canvas.width = Math.round(this.W * dpr);
+    this.canvas.height = Math.round(this.H * dpr);
+    this.dpr = dpr;
+    if (this.mode === 'deck' || this.mode === 'zoom') this.view = this.viewFor(this.mode === 'zoom' ? 1 : 0);
+    this.dirty = true;
   }
+
+  draw() {
+    const g = this.g, { s, cx, cy, gap } = this.view, d = this.dpr;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    if (!this.monitor) return;
+    g.imageSmoothingQuality = 'high';
+    const x = cx - SCX * s, y = cy - SCY * s, h = IMG.h * s * d;
+    g.drawImage(this.body, (x + (P - TW - gap) * s) * d, y * d, IMG.w * s * d, h);
+    g.drawImage(this.monitor, x * d, y * d, MW * s * d, h);
+    this.dirty = false;
+  }
+
   start() {
     if (this.running) return;
     this.running = true;
-    const loop = (now) => {
+    const loop = () => {
       if (!this.running) return;
       requestAnimationFrame(loop);
-      const t = now / 1000, k = this.reduced ? 0 : this.idle;
-      this.rig.position.y = Math.sin(t * 0.9) * 0.05 * k;
-      this.rig.rotation.set(0, Math.sin(t * 0.35) * 0.05 * k, Math.sin(t * 0.5) * 0.015 * k);
-      this.sync();
-      this.renderer.render(this.scene, this.camera);
+      if (this.dirty) this.draw();
       this.onFrame?.();
     };
     requestAnimationFrame(loop);
   }
   stop() { this.running = false; }
-  // apply the current view + panel angle to the scene graph now (the loop does it per frame; a jump then an
-  // immediate screenQuad() would otherwise project with last frame's camera)
-  sync() {
-    this.pivot.rotation.y = this.panelAngle;
-    this.camera.position.copy(this.view.pos);
-    this.camera.lookAt(this.view.look);
-    if (this.camera.fov !== this.view.fov) { this.camera.fov = this.view.fov; this.camera.updateProjectionMatrix(); }
-    this.scene.updateMatrixWorld();
-    this.camera.updateMatrixWorld(); // the camera is not in the scene graph; this also refreshes its inverse
-  }
 
-  setLED(on) {
-    this.led.material.color.set(on ? '#3dff7a' : '#0d2014');
-    this.tally.material.color.set(on ? '#ff2a2a' : '#3a0a0c');
-  }
-  abort() { this.gen++; }
-
-  // ---------------- jumps (deep links / reduced motion) ----------------
-  powered() {
-    this.idle = 0;
-    this.panelAngle = OPEN;
-    this.setLED(true);
-    this.setLights(1);
-    this.glow.intensity = 2.2;
-  }
   jumpToDeck(zoomed = false) {
     this.gen++;
-    this.powered();
-    this.lcd.plain();
     this.mode = zoomed ? 'zoom' : 'deck';
-    this.setView(this.deckView(zoomed ? 1 : 0));
+    this.view = this.viewFor(zoomed ? 1 : 0);
+    this.dirty = true;
   }
 
-  // ---------------- choreography ----------------
-  // straight dolly along the screen's axis, so the screen stays a rectangle the whole way
+  // the one move: the screen's centre slides, the scale changes geometrically (reads as a steady dolly)
   async zoom(z) {
     const g = ++this.gen, alive = () => g === this.gen;
     this.mode = 'moving';
     sfx.whoosh(0.6);
-    const ok = await this.fly(this.deckView(z), 900, ease.inOutCubic, alive);
+    const from = { ...this.view }, to = this.viewFor(z);
+    const ok = await tween(900, (k) => {
+      this.view = { s: from.s * (to.s / from.s) ** k, cx: lerp(from.cx, to.cx, k), cy: lerp(from.cy, to.cy, k), gap: lerp(from.gap, to.gap, k) };
+      this.dirty = true;
+    }, ease.inOutCubic, alive);
     if (ok) this.mode = z ? 'zoom' : 'deck';
     return ok;
   }
-
 }
