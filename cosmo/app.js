@@ -12,7 +12,6 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ICON = (n) => `<svg class="ic ic-${n}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
-const secOf = (t) => SECTIONS.find((s) => s.id === t.section) || {};
 
 const app = $('#app');
 const screenEl = $('#screen');
@@ -27,12 +26,6 @@ const store = {
   set(k, v) { try { localStorage.setItem('mm8.' + k, JSON.stringify(v)); } catch {} },
 };
 
-const FX = [
-  { name: 'LIGHT', fx: 0.45, track: 0.08, audio: 1 },
-  { name: 'HEAVY', fx: 1, track: 0.3, audio: 2 },
-  { name: 'CLEAN', fx: 0, track: 0, audio: 0 },
-];
-let fxIdx = Number(store.get('fx', 0)) % FX.length || 0;
 
 let cam = null;
 let vhs = null;
@@ -44,8 +37,6 @@ let gestured = false;
 const setState = (s) => { state = s; app.dataset.state = s; };
 
 // ---------------- small UI helpers ----------------
-for (const bar of $$('.ldr-bar')) bar.innerHTML = '<i></i>'.repeat(12);
-const setBar = (el, p) => $$('i', el).forEach((i, k) => i.classList.toggle('on', k < Math.round(p * 12)));
 const fmtShort = (s) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
 const setHash = (h) => history.replaceState(null, '', h ? '#/' + h : location.pathname + location.search);
 
@@ -74,7 +65,8 @@ function gesture() {
   if (gestured) return;
   gestured = true;
   tapeAud = tapeAudio(video);
-  tapeAud?.setFx(FX[fxIdx].audio);
+  tapeAud?.setFx(tapeOn ? 1 : 0);
+  if (tapeAud) { tapeAud.setVolume(volume); video.volume = 1; } else video.volume = volume; // no WebAudio: the element itself
 }
 
 function syncMute() {
@@ -84,17 +76,22 @@ function syncMute() {
   b.setAttribute('aria-pressed', String(m));
   b.setAttribute('aria-label', m ? 'Sound is off. Turn sound on' : 'Sound is on. Turn sound off');
   if (!tapeAud) video.muted = m || mode !== 'play';
+  syncVol();
 }
 function toggleMute() { gesture(); setMuted(!isMuted()); syncMute(); sfx.tick(); }
 
-function applyFx() {
-  const f = FX[fxIdx];
-  vhs?.setLevel({ fx: f.fx, track: reduced ? 0 : f.track });
-  tapeAud?.setFx(f.audio);
-  $('#fx-label').textContent = f.name;
+// the tape look (grain, smear, scanlines, tape-sound wobble) is for the menu and the previews under it; a film you
+// watch plays clean (Liam). There is no switch for it any more.
+let tapeOn = true;
+function tapeLook(on) {
+  tapeOn = on;
+  vhs?.setLevel({ fx: on ? 0.45 : 0, track: 0 });
+  vhs?.set('uPost', on ? 1 : 0);
+  tapeAud?.setFx(on ? 1 : 0);
 }
 // night vision: the UI only (yellow → green, text + the blue field → pink); the films keep their own colours
 let nv = !!store.get('nv', false);
+app.classList.toggle('nv', nv); // now, not after loading: the intro card is already up
 function applyNV() {
   app.classList.toggle('nv', nv);
   vhs?.setBlue(nv ? PINK : BLUE);
@@ -103,7 +100,6 @@ function applyNV() {
   b.setAttribute('aria-pressed', String(nv));
 }
 function toggleNV() { gesture(); nv = !nv; store.set('nv', nv); applyNV(); sfx.tick(); vhs?.glitch(160, 0.6); }
-function cycleFx() { fxIdx = (fxIdx + 1) % FX.length; store.set('fx', fxIdx); applyFx(); vhs?.glitch(140, 0.5); }
 
 // ---------------- OSD lists ----------------
 // ▲▼ + OK, hover selects, click confirms.
@@ -365,12 +361,10 @@ function toMenu() {
 // ---------------- play ----------------
 let playTok = 0;
 let mode = 'stop';
-let rewTimer = 0;
 let idleTimer = 0;
-let counterOverride = null;
 let current = null;
 const transport = $('#page-play .transport');
-const transportModes = ['play', 'still', 'ff', 'rew'];
+const transportModes = ['play', 'still']; // still = paused
 const live = () => transportModes.includes(mode);
 
 async function playTape(tape, { link = false } = {}) {
@@ -385,20 +379,16 @@ async function playTape(tape, { link = false } = {}) {
   vhs?.settle();
   vhs?.setVideo(false);
   vhs?.set('uTint', 1);
-  vhs?.set('uMode', 0);
   vhs?.setFit('contain');
   $('#o-count').textContent = '0:00:00';
   transport.hidden = true;
-  // the screen holds still for the title card (the film loads meanwhile), then the camera moves in on it
+  // the title types in while the camera moves in on it (the film loads meanwhile); typed out = the film starts (Liam)
   const ready = loadVideo(tape.src);
   sfx.whir(0.9, 70);
-  await showCard(tape, alive);
-  if (alive() && !reduced) await wait(450);
-  if (!alive()) return;
-  await zoom(true);
+  await Promise.all([showCard(tape, alive), state === 'zoom' ? null : zoom(true)]); // skipping: already moved in
   const ok = await ready;
   if (!alive()) return;
-  if (!ok) { mode = 'stop'; $('.tc-meta', card).textContent = 'TAPE ERROR'; return; }
+  if (!ok) { mode = 'stop'; $('.tc-title', card).textContent = 'TAPE ERROR'; return; }
   video.currentTime = 0;
   card.hidden = true;
   if (link && !gestured) {
@@ -415,12 +405,13 @@ async function playTape(tape, { link = false } = {}) {
   sfx.clunk();
   vhs?.set('uTint', 0);
   vhs?.setVideo(true);
-  sfx.static(reduced ? 0.1 : 0.45, 0.1);
+  tapeLook(false);
+  fillInfo(tape);
   video.muted = !tapeAud && isMuted();
   try { await video.play(); } catch { video.muted = true; await video.play().catch(() => {}); }
   if (!alive()) return;
   setMode('play');
-  vhs?.lock(reduced);
+  vhs?.lock(true); // the film just starts: no snow, roll or tracking burst (Liam)
   $('#o-dur').textContent = fmtCounter(video.duration || tape.dur);
   transport.hidden = false;
 }
@@ -428,70 +419,72 @@ function resumePlay() {
   setHash('tape/' + current.id);
   vhs?.setFit('contain');
   lcdBackground(0);
+  tapeLook(false);
   transport.hidden = false;
   setMode(mode);
 }
 
 function setMode(m) {
-  clearInterval(rewTimer);
-  rewTimer = 0;
-  sfx.scan(false);
   mode = m;
-  if (m === 'play') {
-    video.playbackRate = 1;
-    video.muted = !tapeAud && isMuted();
-    video.play().catch(() => {});
-    vhs?.set('uMode', 0);
-  } else if (m === 'still') {
-    video.pause();
-    vhs?.set('uMode', 1);
-  } else if (m === 'ff') {
-    video.playbackRate = 6;
-    video.muted = true;
-    video.play().catch(() => {});
-    vhs?.set('uMode', 2);
-    vhs?.set('uDir', 1);
-    sfx.scan(true);
-  } else if (m === 'rew') {
-    video.pause();
-    video.muted = true;
-    vhs?.set('uMode', 2);
-    vhs?.set('uDir', -1);
-    sfx.scan(true);
-    rewTimer = setInterval(() => {
-      const t = video.currentTime - 0.4;
-      if (t <= 0) { video.currentTime = 0; setMode('play'); } else video.currentTime = t;
-    }, 66);
-  }
+  if (m === 'play') { video.muted = !tapeAud && isMuted(); video.play().catch(() => {}); } else video.pause();
   tapeAud?.setRunning(m === 'play');
-  const playBtn = $('.tbtn[data-act="play"]');
-  playBtn.innerHTML = m === 'play' ? `${ICON('pause')}<span>STILL</span>` : `${ICON('play')}<span>PLAY</span>`;
-  for (const b of $$('.tbtn[data-act]', transport)) b.classList.toggle('on', b.dataset.act === m);
+  // swap the icon in place: rebuilding the button would detach the clicked node, and the screen's click handler would
+  // then miss that the click was on a button and back out to the menu
+  const n = m === 'play' ? 'pause' : 'play', b = $('.tplay', transport), ic = $('svg', b);
+  ic.setAttribute('class', `ic ic-${n}`);
+  ic.firstElementChild.setAttribute('href', `#i-${n}`);
+  b.setAttribute('aria-label', m === 'play' ? 'Pause' : 'Play');
   poke();
 }
 
 function act(a) {
-  if (a === 'fx') { sfx.tick(); return cycleFx(); }
   if (a === 'menu') return toMenu();
-  if (a === 'stop') return stopAll();
-  if (!live()) return;
+  if (a === 'mute') return volButton();
+  if (a === 'exit') return stopAll(); // EXIT: the film stops, back out to the menu (MENU keeps it playing)
+  if (a === 'prev' || a === 'next') return skip(a === 'next' ? 1 : -1);
+  if (a === 'play' && live()) { sfx.tick(); setMode(mode === 'play' ? 'still' : 'play'); }
+}
+// ⏮ ⏭: the film before / after this one, in tapes.js order (across sections, wrapping round). Its title card types,
+// then it plays
+function skip(d) {
+  if (!current) return;
   sfx.tick();
-  if (a === 'play') setMode(mode === 'play' ? 'still' : 'play');
-  if (a === 'ff') setMode(mode === 'ff' ? 'play' : 'ff');
-  if (a === 'rew') setMode(mode === 'rew' ? 'play' : 'rew');
+  play(TAPES[(TAPES.indexOf(current) + d + TAPES.length) % TAPES.length]);
+}
+// the film's volume (slider + speaker in the play bar). Through the tape-audio chain once there is one (iPhones ignore
+// video.volume); the speaker is the same site-wide mute as the SOUND chip
+let volume = clamp(Number(store.get('vol', 1)));
+function setVolume(v) {
+  volume = clamp(Math.round(v * 100) / 100);
+  store.set('vol', volume);
+  if (tapeAud) tapeAud.setVolume(volume); else video.volume = volume;
+  if (volume > 0 && isMuted()) { setMuted(false); syncMute(); } // dragging it up means: sound on
+  syncVol();
+}
+function syncVol() {
+  const off = isMuted() || volume === 0, ic = $('.tmute svg', transport);
+  ic.setAttribute('class', `ic ic-${off ? 'mute' : 'vol'}`);
+  ic.firstElementChild.setAttribute('href', `#i-${off ? 'mute' : 'vol'}`);
+  $('.tmute', transport).setAttribute('aria-label', off ? 'Sound on' : 'Mute');
+  $('.fill', vtrack).style.width = (off ? 0 : volume * 100) + '%';
+  vtrack.setAttribute('aria-valuenow', String(off ? 0 : Math.round(volume * 100)));
+}
+function volButton() {
+  if (!isMuted() && volume > 0) toggleMute();
+  else { gesture(); setVolume(volume || 0.6); sfx.tick(); }
+  poke();
+}
+function seekBy(d) {
+  if (!live()) return;
+  video.currentTime = clamp(video.currentTime + d, 0, video.duration || 0);
+  poke();
 }
 
 function stopPlayback() {
   playTok++;
-  clearInterval(rewTimer);
-  rewTimer = 0;
-  sfx.scan(false);
   clearTimeout(idleTimer);
   video.pause();
-  video.playbackRate = 1;
   tapeAud?.setRunning(false);
-  vhs?.set('uMode', 0);
-  counterOverride = null;
   card.hidden = true;
   screenEl.classList.remove('idle');
   $('#press-play').hidden = true;
@@ -507,46 +500,40 @@ function stopAll() {
   if (state === 'zoom') { setPage('menu'); zoom(false); } else if (page === 'menu') enterMenu(false);
 }
 
-// end of tape: the deck rewinds itself, counter racing back to zero, then stops
-async function rewindToStop() {
-  const tok = ++playTok;
-  clearInterval(rewTimer);
-  mode = 'rewind';
-  vhs?.set('uMode', 2);
-  vhs?.set('uDir', -1);
-  sfx.scan(true);
-  tapeAud?.setRunning(false);
-  const d = video.duration || current?.dur || 0;
-  let last = 0;
-  await tween(reduced ? 200 : 1500, (k) => {
-    counterOverride = d * (1 - k);
-    const now = performance.now();
-    if (now - last > 90) { last = now; video.currentTime = counterOverride; }
-  }, ease.inOutCubic, () => tok === playTok);
-  if (tok !== playTok) return;
-  await wait(250);
-  if (tok === playTok) stopAll();
-}
-video.addEventListener('ended', () => { if (mode === 'play' || mode === 'ff') rewindToStop(); });
+// end of the film: back to the menu
+video.addEventListener('ended', () => { if (mode === 'play') stopAll(); });
 
-// the title card: the cursor writes the title in (CSS, one character per --d), then the meta line types under it
-const CARD_D = 40; // ms per character
+// the title card: just the title, a plain typewriter like the intro's cosmo.sol (Liam). Centred, so the untyped rest
+// stays in place, hidden, and nothing shifts while it types
 const card = $('#page-play .tcard');
+async function typeLine(el, text, ms, alive) {
+  const chars = [...text], rest = document.createElement('i');
+  for (let k = 1; k <= chars.length; k++) {
+    rest.textContent = chars.slice(k).join('');
+    el.replaceChildren(chars.slice(0, k).join(''), rest);
+    if (k % 2) sfx.tick();
+    await wait(ms);
+    if (!alive()) return false;
+  }
+  return true;
+}
 async function showCard(t, alive) {
-  const title = $('.tc-title', card), meta = $('.tc-meta', card), chars = [...t.title];
-  card.style.setProperty('--n', chars.length);
-  card.style.setProperty('--d', CARD_D + 'ms');
-  title.replaceChildren(...chars.map((c, i) => Object.assign(document.createElement('i'), { textContent: c, style: `--i:${i}` })));
+  const title = $('.tc-title', card);
+  card.style.setProperty('--n', [...t.title].length);
   title.setAttribute('aria-label', t.title);
-  meta.textContent = '';
-  card.hidden = true;
-  void card.offsetWidth; // a fresh start for the cursor's CSS animation, also when a card was already up
+  title.textContent = '';
   card.hidden = false;
-  vhs?.glitch(200, 0.7);
-  const line = `${secOf(t).label} · ${t.year} · ${fmtShort(t.dur)}`;
-  if (reduced) { meta.textContent = line; return; }
-  for (let k = 0; k < chars.length; k += 2) { sfx.tick(); await wait(CARD_D * 2); if (!alive()) return; }
-  for (let k = 1; k <= line.length; k++) { meta.textContent = line.slice(0, k); await wait(18); if (!alive()) return; }
+  if (reduced) { title.textContent = t.title; return; }
+  await typeLine(title, t.title, 55, alive);
+}
+
+// top right while the controls show: the film's info. `info` in tapes.js (label → value, in that order); a film
+// without it shows its client folder + year
+function fillInfo(t) {
+  const rows = Object.entries(t.info || { ...(t.client && { CLIENT: t.client }), YEAR: t.year });
+  const line = (cls, ...kids) => { const p = document.createElement('p'); p.className = cls; p.append(...kids); return p; };
+  $('.finfo', transport).replaceChildren(line('fi-title', t.title),
+    ...rows.map(([k, v]) => line('', Object.assign(document.createElement('span'), { className: 'fi-k', textContent: k }), String(v))));
 }
 
 // the OSD hides while playing, comes back on any touch of the controls
@@ -559,20 +546,18 @@ function poke() {
 // counter + scrub bar
 const track = $('#page-play .track');
 const fill = $('.fill', track);
-const marker = $('.marker', track);
 let lastCount = '';
 let lastPct = -1;
 function uiLoop() {
   requestAnimationFrame(uiLoop);
   if (page !== 'play' || mode === 'load' || mode === 'stop') return;
-  const t = counterOverride ?? video.currentTime;
+  const t = video.currentTime;
   const s = fmtCounter(t);
   if (s !== lastCount) { $('#o-count').textContent = s; lastCount = s; }
   const pct = Math.round(clamp(t / (video.duration || current?.dur || 1)) * 1000) / 10;
   if (pct !== lastPct) {
     lastPct = pct;
     fill.style.width = pct + '%';
-    marker.style.left = pct + '%';
     track.setAttribute('aria-valuenow', String(Math.round(pct)));
   }
 }
@@ -581,7 +566,6 @@ let scrubbing = false;
 function seekFrom(e) {
   const r = track.getBoundingClientRect();
   video.currentTime = clamp((e.clientX - r.left) / r.width) * (video.duration || 0);
-  vhs?.glitch(120, 0.4);
   poke();
 }
 track.addEventListener('pointerdown', (e) => {
@@ -597,8 +581,21 @@ track.addEventListener('keydown', (e) => {
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
   e.preventDefault();
   e.stopPropagation();
-  video.currentTime = clamp(video.currentTime + (e.key === 'ArrowRight' ? 5 : -5), 0, video.duration || 0);
-  vhs?.glitch(120, 0.4);
+  seekBy(e.key === 'ArrowRight' ? 5 : -5);
+});
+const vtrack = $('#page-play .vtrack');
+let volDrag = false;
+const volFrom = (e) => { const r = vtrack.getBoundingClientRect(); gesture(); setVolume((e.clientX - r.left) / r.width); poke(); };
+vtrack.addEventListener('pointerdown', (e) => { vtrack.setPointerCapture(e.pointerId); volDrag = true; volFrom(e); });
+vtrack.addEventListener('pointermove', (e) => { if (volDrag) volFrom(e); });
+vtrack.addEventListener('pointerup', () => { volDrag = false; });
+vtrack.addEventListener('pointercancel', () => { volDrag = false; });
+vtrack.addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  e.preventDefault();
+  e.stopPropagation();
+  setVolume(volume + (e.key === 'ArrowRight' ? 0.1 : -0.1));
+  poke();
 });
 transport.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
@@ -707,13 +704,13 @@ $('#home-menu').addEventListener('click', () => { sfx.confirm(); openMenu(); });
 
 function setPage(p, { tape, link = false, typeIn = false, resume = false } = {}) {
   if (p !== 'menu') stopPreview();
+  if (p !== 'play') tapeLook(true); // the film itself plays clean (tapeLook(false) once it shows)
   page = p;
   screenEl.dataset.page = p;
   for (const el of $$('.page')) el.hidden = el.id !== 'page-' + p;
   screenEl.classList.remove('idle');
   screenEl.classList.toggle('playing', p === 'play');
-  vhs?.set('uDrop', p === 'play' ? 1 : 0); // the tape's white dropout streaks: only on the film itself, not behind the menu
-  if (!typeIn && !resume) vhs?.glitch(160);
+  if (!typeIn && !resume && p !== 'play') vhs?.glitch(160); // opening a film: no glitch (Liam)
   if (p === 'menu') return enterMenu(typeIn);
   if (p === 'play') return resume ? resumePlay() : playTape(tape, { link });
   if (p === 'about') return enterAbout();
@@ -723,32 +720,37 @@ function setPage(p, { tape, link = false, typeIn = false, resume = false } = {})
 
 // ---------------- the device ----------------
 // ACT 1: through the viewfinder. Blue card with the camcorder OSD, the title types itself, then the intro film
-// cuts in and loops under it, PRESS START/STOP
+// cuts in and loops under it, PRESS TO START
+// the OSD reads the visitor's own clock and battery. Battery only where the browser shares it (Chrome, Edge,
+// Android); Safari and Firefox keep the camcorder's 60min
+const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+(function vfClock() {
+  const d = new Date();
+  $('#vf .vf-count').textContent = `${MON[d.getMonth()]} ${d.getDate()} ${d.getFullYear()} `
+    + fmtCounter(d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds());
+  setTimeout(vfClock, 1000 - (Date.now() % 1000)); // tick on the second
+})();
+navigator.getBattery?.().then((b) => {
+  const show = () => {
+    $('#vf .vf-pct').textContent = `${Math.round(b.level * 100)}%`;
+    $$('#vf .ic-batt .bar').forEach((bar, i) => { bar.style.visibility = i < Math.ceil(b.level * 3) ? '' : 'hidden'; });
+  };
+  show();
+  b.addEventListener('levelchange', show);
+}).catch(() => {});
+
 let vfTok = 0;
 async function runViewfinder() {
   const tok = ++vfTok;
   const alive = () => tok === vfTok && state === 'vf';
   setState('vf');
   const scr = $('#vf .vf-scr');
-  const boot = $('#vf .vf-boot');
-  scr.className = 'vf-scr';
-  vfVideo.src = CREATOR.intro; // loads while the blue card is up
+  scr.className = 'vf-scr stby'; // the blue card + title has been up since the page opened (Liam); the OSD joins now
+  if (vfVideo.getAttribute('src') !== CREATOR.intro) vfVideo.src = CREATOR.intro;
+  $('#vf .vf-boot').replaceChildren(...CREATOR.boot.map((l) => Object.assign(document.createElement('p'), { textContent: l })));
   const goLive = () => { scr.classList.add('live'); vfVideo.play().catch(() => {}); };
-  boot.replaceChildren(...CREATOR.boot.map(() => document.createElement('p')));
-  const ps = [...boot.children];
-  if (reduced) { CREATOR.boot.forEach((l, i) => { ps[i].textContent = l; }); scr.classList.add('on', 'stby', 'ready'); goLive(); return; }
-  await wait(250);
-  if (!alive()) return;
-  scr.classList.add('on', 'stby');
-  await wait(700);
-  for (const [i, line] of CREATOR.boot.entries()) {
-    for (let n = 1; n <= line.length; n++) {
-      if (!alive()) return;
-      ps[i].textContent = line.slice(0, n);
-      await wait(55);
-    }
-  }
-  await wait(1400);
+  if (reduced) { scr.classList.add('ready'); goLive(); return; }
+  await wait(Math.max(1200, 3000 - performance.now())); // ~3 s from page open, at least 1.2 s with the OSD up
   if (!alive()) return;
   goLive();
   await wait(600);
@@ -770,12 +772,13 @@ async function exitViewfinder() {
   cam.start();
   screenEl.classList.add('lcd');
   screenEl.hidden = false;
-  setPage('home'); // what the picture dissolves into; dark until then, so no blue shows at its soft edges on the way
+  setPage('home'); // what the picture dissolves into
   const home = $('#page-home');
-  home.classList.add('dark');
+  const scr = $('#vf .vf-scr');
+  // the film rides out over black, so no blue shows at its soft edges; the blue card just stays blue (Liam)
+  if (scr.classList.contains('live')) home.classList.add('dark');
   pinLCD(true);
   if (vhs) { vhs.resize(); vhs.start(); vhs.set('uPost', 1); vhs.setVideo(false); vhs.set('uTint', 1); }
-  const scr = $('#vf .vf-scr');
   const from = scr.getBoundingClientRect(), r0 = parseFloat(getComputedStyle(scr).borderRadius) || 0;
   const t0 = performance.now();
   // the first 400 ms ease the viewfinder box onto the LCD's rectangle (square-on: corners 0 and 2), then it's locked
@@ -792,7 +795,7 @@ async function exitViewfinder() {
   ride();
   // the black lifts once the picture sits on the LCD (400 ms): before that the gap between the picture and the window
   // edge is the zoomed-in screen itself, which showed through as edges (Liam). The camcorder is barely in view by then.
-  const reveal = $('#vf').animate([{ backgroundColor: '#030202' }, { backgroundColor: 'rgba(3, 2, 2, 0)' }], { duration: 300, delay: 400, easing: 'ease-out', fill: 'both' });
+  const reveal = $('#vf').animate([{ backgroundColor: getComputedStyle($('#vf')).backgroundColor }, { backgroundColor: 'transparent' }], { duration: 300, delay: 400, easing: 'ease-out', fill: 'both' });
   if (!(await cam.zoom(0)) || state !== 'out') return;
   home.classList.remove('dark');
   const dissolve = scr.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, easing: 'ease-out', fill: 'forwards' });
@@ -851,7 +854,7 @@ screenEl.addEventListener('pointerdown', () => { tapIdle = screenEl.classList.co
 // moved in on a film: a click on the picture (not on a control) moves back out, the film keeps running. On a phone a
 // tap shows the play bar, the next one hides it again (MENU in the bar backs out)
 screenEl.addEventListener('click', (e) => {
-  if (page !== 'play' || e.target.closest('button, a, .track')) return;
+  if (page !== 'play' || e.target.closest('button, a, .track, .vtrack')) return;
   if (touch && live()) { if (!tapIdle) { clearTimeout(idleTimer); screenEl.classList.add('idle'); } return; }
   toMenu();
 });
@@ -888,8 +891,11 @@ window.addEventListener('keydown', (e) => {
   poke();
   if (page === 'play') {
     if ((k === 'Enter' || k === ' ') && onButton) return; // let the focused control act
-    const map = { ' ': 'play', k: 'play', K: 'play', ArrowRight: 'ff', l: 'ff', L: 'ff', ArrowLeft: 'rew', j: 'rew', J: 'rew', Escape: 'menu', Backspace: 'menu', s: 'stop', S: 'stop', f: 'fx', F: 'fx' };
+    const map = { ' ': 'play', k: 'play', K: 'play', Escape: 'menu', Backspace: 'menu' };
+    const skip = { ArrowRight: 5, l: 5, L: 5, ArrowLeft: -5, j: -5, J: -5 }; // seconds
     if (map[k]) { e.preventDefault(); act(map[k]); }
+    else if (skip[k]) { e.preventDefault(); seekBy(skip[k]); }
+    else if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); setVolume(volume + (k === 'ArrowUp' ? 0.1 : -0.1)); poke(); }
   } else if (page === 'pictures') {
     if (k === 'ArrowRight') { e.preventDefault(); stepPic(1); }
     else if (k === 'ArrowLeft') { e.preventDefault(); stepPic(-1); }
@@ -903,11 +909,7 @@ async function boot() {
   renderIcons();
   renderPics();
   syncMute();
-  const bar = $('#loader .ldr-bar');
-  let prog = 0;
-  const bump = (p) => { prog = Math.max(prog, p); setBar(bar, prog); };
-  const t0 = performance.now();
-  const creep = setInterval(() => bump(Math.min(0.75, prog + 1 / 12)), 150);
+  if (!parseHash()) vfVideo.src = CREATOR.intro; // the intro film loads while the blue card is up
   const fontP = document.fonts.load('20px VCR').catch(() => {});
   let camMod = null;
   let vhsMod = null;
@@ -919,18 +921,13 @@ async function boot() {
     if (state === 'deck' || state === 'zoom' || state === 'moving' || state === 'out') pinLCD();
     if (state === 'out') ride?.();
   };
-  // warm up under the loader: compile shaders + upload textures now, not on the click that starts the zoom-out
+  // warm up under the intro card: compile shaders + upload textures now, not on the click that starts the zoom-out
   // (the screen is laid out and pinned here too; it sits under the opaque viewfinder until the zoom-out)
   if (cam) { layoutDeck(); cam.jumpToDeck(); screenEl.classList.add('lcd'); screenEl.hidden = false; pinLCD(true); cam.draw(); }
   if (vhs) { vhs.set('uTint', 1); vhs.renderer.render(vhs.scene, vhs.cam); }
   initAudio(); // the AudioContext costs ~100 ms to create: do it here (it starts suspended), the first click only resumes it
-  applyFx();
+  tapeLook(true);
   applyNV();
-  clearInterval(creep);
-  const left = 1200 - (performance.now() - t0);
-  if (left > 0) await wait(left);
-  for (let k = Math.round(prog * 12); k <= 12; k++) { setBar(bar, k / 12); await wait(45); }
-  await wait(260);
   requestAnimationFrame(uiLoop);
   const r = parseHash();
   if (r) route(r, true);

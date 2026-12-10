@@ -185,10 +185,12 @@ export function tapeAudio(video) {
   hissF.frequency.value = 3500;
   const hiss = ctx.createGain();
   hiss.gain.value = 0;
-  hissSrc.connect(hissF).connect(hiss).connect(master);
+  const vol = ctx.createGain(); // the film's volume (the player's slider); master stays the site-wide mute
+  vol.connect(master);
+  hissSrc.connect(hissF).connect(hiss).connect(vol);
   hissSrc.start();
-  src.connect(dry).connect(master);
-  src.connect(delay).connect(hp).connect(lp).connect(wet).connect(master);
+  src.connect(dry).connect(vol);
+  src.connect(delay).connect(hp).connect(lp).connect(wet).connect(vol);
 
   let hissAmt = 0;
   let running = false;
@@ -203,6 +205,7 @@ export function tapeAudio(video) {
       hissAmt = level === 2 ? 0.02 : level === 1 ? 0.007 : 0;
       hiss.gain.setTargetAtTime(running ? hissAmt : 0, t, 0.05);
     },
+    setVolume(v) { vol.gain.setTargetAtTime(v, now(), 0.02); },
     setRunning(on) {
       running = on;
       hiss.gain.setTargetAtTime(on ? hissAmt : 0, now(), 0.05);

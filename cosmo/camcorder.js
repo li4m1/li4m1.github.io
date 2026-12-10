@@ -215,22 +215,24 @@ export class Camcorder {
     if (rot) {
       // phones: the camcorder turned a quarter clockwise, the screen stands upright (9:16) and the body lies on the
       // floor below it, running off the bottom edge (Liam). Image x runs down the window, image y right to left.
-      // The monitor spans 94% of the width, a little room above it; the body slides out to reach the bottom.
+      // The monitor spans 94% of the width, 14% of the height free above it (Liam: room for a logo); the body slides
+      // out to reach the bottom.
       const pw = PANEL.y1 - PANEL.y0, ph = MR - PANEL.x0; // the panel's width and height on screen (image px)
       const s = Math.min((0.94 * W) / pw, (0.78 * useH) / ph);
       const cx = W / 2 + ((PANEL.y0 + PANEL.y1) / 2 - SCY) * s;
-      const cy = top + 0.05 * H + (SCX - PANEL.x0) * s;
+      const cy = top + 0.14 * H + (SCX - PANEL.x0) * s;
       const gap = Math.max(GAP_MIN, Math.min(GAP, MW - SCX - (H + 2 - cy) / s));
       return { s, cx, cy, gap, rot };
     }
     // landscape: the monitor runs from the window's left edge (2 px over it, so no gap: Liam) to 94% of the width,
-    // only a strip of body beside it (Liam: less body), its bottom on the floor (the legal line + chips stay on the
-    // dark), but at least 7% of the height stays free above it (Liam: room at the top). Where that wins (wide windows)
-    // more body shows, and if the body then falls short of the right edge it slides out from under the monitor.
+    // only a strip of body beside it (Liam: less body). Its bottom sits on the floor just above the legal line +
+    // chips (Liam: not right at the bottom edge), with at least 12% of the height free above it (Liam: room at the
+    // top for a logo). Where that wins (wide windows) more body shows, and if the body then falls short of the right
+    // edge it slides out from under the monitor.
     // shortcut: beyond ~2:1 the photo's cut right edge shows; needs a wider photo (outpaint) to fix.
-    const bleed = 2, floor = top + useH - 0.015 * H, ph = PANEL.y1 - PANEL.y0;
+    const bleed = 2, floor = top + useH - 0.01 * H, room = top + 0.12 * H, ph = PANEL.y1 - PANEL.y0;
     const reach = MW - PANEL.x0; // the monitor's left edge to the body's right edge, body not slid in
-    const s = Math.min((0.94 * W + bleed) / (MR - PANEL.x0), (floor - top - 0.07 * H) / ph);
+    const s = Math.min((0.94 * W + bleed) / (MR - PANEL.x0), (floor - room) / ph);
     const gap = Math.max(GAP_MIN, Math.min(GAP, reach - (W + bleed) / s));
     const cx = (SCX - PANEL.x0) * s - bleed;
     const cy = Math.max(floor - (PANEL.y1 - SCY) * s, H - (IMG.h - SCY) * s);

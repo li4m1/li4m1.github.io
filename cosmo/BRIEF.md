@@ -356,3 +356,35 @@ with warm out-of-focus ring reflections.
   larger, no year/length box beside the highlighted film, stills two to a row; previews and the film under the menu
   fill it (`cover`), playback shows the film whole (`contain`) as before.
 - The play bar sits above the NIGHT VISION / SOUND chips (on phones the NV chip had covered its MENU button).
+- Viewfinder OSD is live: top right is the visitor's date and time (`DEC 10 2026 21:51:16`, ticks on the second),
+  top left their battery as `NN%` with the icon's three bars following the level (`navigator.getBattery`). Safari and
+  Firefox don't share the battery, so there it stays the camcorder's `60min`.
+- Viewfinder corner brackets bigger + thicker (`--bl` / `--bw` on #vf); the OSD row sits tucked inside the top
+  brackets (`--at`), type ~40% bigger, always one line. Phones drop the tape icon for room; on phones and short
+  screens the bottom brackets lift 40 px so they clear the NV / SOUND chips.
+- No black loader any more: the blue card with `cosmo.sol / productions` is in the page itself, so it is the first
+  thing on screen; the scripts load under it, then the OSD joins and the film goes live ~3 s after the page opened.
+  Clicking out while the blue card is still up rides it out blue (no black, Liam); clicking while the film plays
+  keeps the film, then dissolves to the blue MENU screen as before. Night vision is applied before loading.
+- Head-switch band removed from vhs.js (Liam: "weird line with noise" at the bottom of the playing film).
+- Camcorder moved down for room at the top (Liam: space for a spinning logo etc.): landscape keeps ≥17% of the height
+  free and stands the monitor on the window's bottom edge (lower bezel runs 2 px past it); phones keep 14% free (was
+  5%). The legal line now sits on the bezel, so it is white with an outline like the chips (yellow on hover).
+- Intro prompt now reads PRESS TO START (was PRESS START/STOP), about 1.7x bigger (`clamp(16px, 4.4vmin, 50px)`).
+- Then lifted again (Liam: "not exactly at the bottom"): landscape monitor sits on the floor just above the legal line + chips (`floor` = above `inset.bottom`), ≥12% of the height free above it. Phones unchanged (14% free).
+- Title card centred and now a plain typewriter like the intro's cosmo.sol (55 ms/char, the thin .vcr outline only;
+  the chroma-split letters, block cursor and heavy stroke are gone). Opening a film has no glitch any more, and the
+  film starts clean (`vhs.lock(true)`: no snow / V-roll / tracking burst, no static sound).
+- No white lines anywhere: dropouts removed from vhs.js (uDrop gone), tracking band off (`track: 0` in every FX
+  level). Brief glitches remain only on explicit actions (night vision toggle, page changes, scrubbing, FF/REW bars).
+- Title card trimmed (Liam: "stays too long"): just the title, yellow, typing at 55 ms/char while the camera moves in; the film starts as soon as it is typed out (~1 s from the click, was ~2.7 s). Meta line (section · year · length) removed.
+- Top-edge flagging removed from vhs.js (Liam: the top rows of 9:16 films looked dislocated; 16:9 films hid it in their letterbox).
+- Player rebuilt (Liam): a film plays clean (`tapeLook(false)`: fx 0, no scanlines/vignette, no tape-sound wobble; the
+  menu + previews keep the tape look). TAPE FX switch + REW/FF/STILL/STOP buttons gone; the play bar is one
+  play/pause button centred over a wide seek bar (tall hit area, click or drag; ←/→ = 5 s). MENU top left, the
+  film's `info` (tapes.js, label → value) top right in the white OSD font; all of it shows at the start, fades after
+  ~2.8 s while playing, comes back on mouse move / tap (stays while paused). End of the film = back to the menu.
+- Background: flat soft black `--void: #0e0e11` behind the camcorder and around the intro (no blue glow, not #000).
+- Play bar shorter (seek bar max 34em) with ⏮ ⏭ either side of play/pause: the film before / after in tapes.js order, across sections, wrapping round; the title card types (~0.7 s), then it plays (no camera move, already in).
+- Volume in the play bar (right of ⏭): speaker = the site-wide mute (same as the SOUND chip), slider = the film's volume (a gain node in the tape-audio chain, so iPhones work too; `video.volume` only without WebAudio), saved as `mm8.vol`. ↑/↓ = ±10%. Dragging it up unmutes.
+- MENU (top left) bigger (1.6em). EXIT with a pixel exit icon at the left end of the button row: stops the film and backs out to the menu (MENU keeps the film playing under the menu).

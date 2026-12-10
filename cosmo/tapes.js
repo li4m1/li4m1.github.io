@@ -39,7 +39,7 @@ export const CREATOR = {
       'DIESE SEITE SETZT KEINE COOKIES',
       'UND LÄDT KEINE EXTERNEN DIENSTE.',
       'LOKAL GESPEICHERT WERDEN NUR TON-',
-      'UND EFFEKT-EINSTELLUNGEN (LOCALSTORAGE).',
+      'UND NACHTSICHT-EINSTELLUNG (LOCALSTORAGE).',
     ],
   },
 };
@@ -59,6 +59,9 @@ export const SECTIONS = [
 
 // One object per film, newest first within a section. `section` = a SECTIONS id. Generated from the encode manifest.
 // `client` (optional) = the client's folder in the menu; films without one are listed loose under the folders.
+// `info` (optional) = the lines top right while the film plays, label → value in that order, e.g.
+//   info: { ARTIST: 'LUCI GIDI', CLIENT: 'XYZ RECORDS', DATE: '03.2025', ROLE: 'DIRECTED + EDITED' },
+// without it the player shows the client (if any) + year.
 export const TAPES = [
   { id: '01', section: 'music', title: 'VITTEL', year: 2026, dur: 115.80,
     src: 'assets/films/mv-vittel-musikvideo-done.mp4', poster: 'assets/films/mv-vittel-musikvideo-done.jpg' }, // MV/Vittel musikvideo done.m4v

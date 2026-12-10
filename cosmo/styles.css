@@ -6,7 +6,7 @@
 
 /* palette measured off the reference footage (phone-filmed LCD, so nudged back toward the source) */
 :root {
-  --void: #05081a;
+  --void: #0e0e11; /* the background: a soft black, not #000 (Liam) */
   --blue: #0a44e4;
   --osdw: #e4ebef;
   --yel: #e2e24e;
@@ -42,34 +42,23 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 :focus-visible { outline: 2px dashed var(--osdw); outline-offset: 4px; }
 @keyframes blink { 50% { opacity: 0; } }
 
-/* ---------- ACT 0 · loader ---------- */
-#loader { position: absolute; inset: 0; z-index: 50; background: #000; display: grid; place-content: center; justify-items: center; gap: 18px; }
-#loader .ldr-txt { margin: 0; font-size: clamp(18px, 3vw, 28px); letter-spacing: .2em; }
-.ldr-bar { display: flex; gap: 4px; padding: 4px; width: min(64vw, 340px); height: 36px; border: 3px solid var(--osdw); box-shadow: 3px 3px 0 var(--ol); }
-.ldr-bar i { flex: 1; background: var(--osdw); visibility: hidden; }
-.ldr-bar i.on { visibility: visible; }
-#app:not([data-state="loading"]) #loader { display: none; }
-
 /* ---------- the camcorder (WebGL) ---------- */
 #cam3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block;
-  background: radial-gradient(ellipse 75% 62% at 50% 58%, #142060 0%, #0b1238 45%, var(--void) 80%); }
+  background: var(--void); } /* flat, no glow (Liam) */
 
 /* ---------- ACT 1 · the intro film, near full-screen, framed like a viewfinder ---------- */
-#vf { --edge: max(10px, 2.2vmin); position: absolute; inset: 0; z-index: 20; overflow: hidden; cursor: pointer; background: #030202; }
+#vf { --edge: max(10px, 2.2vmin); --in: 6vmin; --bl: max(28px, 7.5vmin); --bw: max(3px, .4vmin); /* corner brackets: inset, length, thickness */ position: absolute; inset: 0; z-index: 20; overflow: hidden; cursor: pointer; background: var(--void); }
 #app:not([data-state="vf"]):not([data-state="out"]):not([data-state="loading"]) #vf { display: none; }
 /* leaving: the overlays fade first so nothing squashes while the picture shrinks into the LCD */
 #app[data-state="out"] :is(.vf-boot, .vf-osd, .vf-prompt, .vf-eye) { opacity: 0; animation: none; transition: opacity .25s ease-out; }
 #app[data-state="out"] .vf-scr::after { opacity: 0; transition: opacity .4s ease-out; }
-#app[data-state="out"] .vf-scr { background: #030202; } /* never blue on the way out (Liam) */
 /* soft edges while it rides the LCD out: --feather is set 0% → 3% per frame by exitViewfinder (app.js) */
 @property --feather { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
 #app[data-state="out"] .vf-scr {
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--feather), #000 calc(100% - var(--feather)), transparent),
     linear-gradient(transparent, #000 var(--feather), #000 calc(100% - var(--feather)), transparent);
   -webkit-mask-composite: source-in; mask-composite: intersect; }
-.vf-scr { position: absolute; inset: var(--edge); border-radius: max(18px, 4.5vmin); overflow: hidden; background: var(--blue);
-  filter: blur(6px) brightness(.7); transition: filter 1.2s cubic-bezier(.3, .7, .2, 1) .1s; }
-.vf-scr.on { filter: none; }
+.vf-scr { position: absolute; inset: var(--edge); border-radius: max(18px, 4.5vmin); overflow: hidden; background: var(--blue); }
 #vf-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
 .vf-scr.live #vf-video { opacity: 1; } /* blue card → picture: a hard cut, like the real thing */
 /* scanlines + the picture falling off toward the eyepiece rim */
@@ -81,16 +70,19 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .vf-boot p { margin: 0; min-height: 1em; }
 .vf-boot p:first-child { font-size: clamp(40px, 12vmin, 160px); }
 .vf-boot p + p { font-size: clamp(16px, 4.2vmin, 56px); letter-spacing: .32em; }
-.vf-osd { position: absolute; top: 6%; left: 6%; right: 6%; display: flex; align-items: center; gap: .9em; font-size: clamp(12px, 2.6vmin, 30px); opacity: 0; transition: opacity .5s; }
+/* the readouts sit tucked inside the top corner brackets */
+.vf-osd { --at: calc(var(--in) + var(--bw) + 1.6vmin); position: absolute; top: var(--at); left: var(--at); right: var(--at); display: flex; align-items: center; gap: .9em; white-space: nowrap; font-size: clamp(12px, 3.6vmin, 42px); opacity: 0; transition: opacity .5s; }
 .vf-osd .ic-batt { margin-right: .25em; }
 .vf-stby { color: var(--stby); }
 .vf-count { margin-left: auto; }
 .vf-scr.stby .vf-osd { opacity: 1; }
-.vf-prompt { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); white-space: nowrap; padding: .3em .6em; font-size: clamp(12px, 2.6vmin, 28px); opacity: 0; }
+@media (max-width: 480px) { .vf-osd { gap: .6em; } .vf-osd .ic-tape { display: none; } } /* room for the bigger date + time on phones */
+@media (orientation: portrait) and (min-width: 481px) { .vf-osd { font-size: clamp(13px, 3.2vmin, 42px); } } /* tall tablets: one line */
+.vf-prompt { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); white-space: nowrap; padding: .3em .6em; font-size: clamp(16px, 4.4vmin, 50px); opacity: 0; }
 .vf-scr.ready .vf-prompt { opacity: 1; animation: blink 1.1s steps(1) infinite; }
 .vf-prompt:hover, .vf-prompt:focus-visible { animation: none; color: var(--yel); }
 /* viewfinder frame marks: four corner brackets */
-.vf-eye { position: absolute; inset: 0; pointer-events: none; --m: calc(var(--edge) + 6vmin); --l: 5vmin; --w: 2px; --c: rgba(228, 235, 239, .7);
+.vf-eye { position: absolute; inset: 0; pointer-events: none; --m: calc(var(--edge) + var(--in)); --l: var(--bl); --w: var(--bw); --c: rgba(228, 235, 239, .7);
   background:
     linear-gradient(var(--c), var(--c)) var(--m) var(--m) / var(--l) var(--w) no-repeat,
     linear-gradient(var(--c), var(--c)) var(--m) var(--m) / var(--w) var(--l) no-repeat,
@@ -100,13 +92,15 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
     linear-gradient(var(--c), var(--c)) var(--m) calc(100% - var(--m)) / var(--w) var(--l) no-repeat,
     linear-gradient(var(--c), var(--c)) calc(100% - var(--m)) calc(100% - var(--m)) / var(--l) var(--w) no-repeat,
     linear-gradient(var(--c), var(--c)) calc(100% - var(--m)) calc(100% - var(--m)) / var(--w) var(--l) no-repeat; }
+@media (max-width: 560px), (max-height: 500px) { .vf-eye { bottom: 40px; } } /* phones: bottom marks sit above the NV / SOUND chips */
 
 /* ---------- chrome over the camcorder ---------- */
 #deck { position: absolute; inset: 0; z-index: 25; pointer-events: none; }
 #deck > * { pointer-events: auto; }
-.legal { position: absolute; left: var(--pad); bottom: calc(var(--pad) * .7); margin: 0; font-size: 10px; letter-spacing: .24em; text-transform: uppercase; color: var(--lbl); }
-.linkish { color: var(--lbl); letter-spacing: inherit; text-transform: inherit; font-size: inherit; text-decoration: none; }
-.linkish:hover { color: var(--osdw); }
+.legal { position: absolute; left: var(--pad); bottom: calc(var(--pad) * .7); margin: 0; font-size: 10px; letter-spacing: .24em; text-transform: uppercase; color: var(--osdw);
+  text-shadow: 1px 1px 0 var(--ol), 0 0 3px var(--ol); } /* it sits on the camcorder's bezel now: white + outline, like the chips */
+.linkish { color: inherit; letter-spacing: inherit; text-transform: inherit; font-size: inherit; text-decoration: none; }
+.linkish:hover { color: var(--yel); }
 [data-state="zoom"] .legal { display: none; }
 [data-state="zoom"] #cam3d, #screen[data-page="play"] { cursor: zoom-out; }
 #screen[data-page="play"] :is(button, .track) { cursor: pointer; }
@@ -207,41 +201,51 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .about-cta { margin: 0; font-size: .8em; }
 .about-cta a { color: var(--osdw); }
 
-/* play: the title card, a camcorder title generator. A white block cursor runs left to right one character at a time,
-   each letter drops in behind it with a tape-wobble chroma split, then the meta line types under it. --n = characters,
-   --d = per character (set in app.js); the size fits the longest title on one line (the font advances ~.59em) */
-.tcard { position: absolute; inset: 0; display: grid; align-content: center; justify-items: start; gap: .55em; padding: 0 8%; pointer-events: none; }
-.tcard p { margin: 0; white-space: nowrap; }
-.tc-title { position: relative; color: var(--title); font-size: min(3.4em, calc(84cqw / (var(--n) * .62))); line-height: 1; letter-spacing: .02em;
-  text-shadow: 0 .05em 0 var(--ol), .05em 0 0 var(--ol), .05em .05em 0 var(--ol), .08em .08em 0 var(--ol), 0 -.025em 0 var(--ol), -.025em 0 0 var(--ol); }
-.tc-title i { font-style: normal; display: inline-block; white-space: pre; animation: cg-in calc(var(--d) * 4) steps(4) calc(var(--i) * var(--d)) both; }
-@keyframes cg-in {
-  0% { opacity: 0; transform: translateX(-.35em) skewX(-24deg); text-shadow: -.22em 0 0 #ff2a6a, .22em 0 0 #2affe8; }
-  50% { opacity: 1; color: #fff; transform: translateX(.08em) skewX(10deg); text-shadow: -.08em 0 0 #ff2a6a, .08em 0 0 #2affe8; }
-}
-.tc-title::after { content: ""; position: absolute; top: -.04em; bottom: -.04em; left: 0; width: .6em; background: var(--osdw); box-shadow: .08em .08em 0 var(--ol);
-  animation: cg-run calc(var(--n) * var(--d)) steps(var(--n)) both, blink .5s steps(1) calc(var(--n) * var(--d)) 3, cg-off 0s calc(var(--n) * var(--d) + 1.5s) forwards; }
-@keyframes cg-run { to { left: 100%; } }
-@keyframes cg-off { to { visibility: hidden; } }
-.tc-meta { color: var(--osdw); font-size: .8em; letter-spacing: .22em; min-height: 1.15em; }
-.nv .tc-meta { color: var(--yel); } /* night vision: the card all green on the pink, cursor too */
-.nv .tc-title::after { background: var(--yel); }
+/* play: the title card, just the title typing in, yellow, like the intro's cosmo.sol (Liam: plain typewriter, no
+   black stroke; green on pink in night vision via --title). --n = characters (set in app.js); the size fits the longest title on one line
+   (the font advances ~.59em) */
+.tcard { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; text-align: center; gap: .55em; padding: 0 8%; pointer-events: none; }
+.tcard p { margin: 0; white-space: pre; }
+.tc-title { color: var(--title); font-size: min(3.4em, calc(84cqw / (var(--n) * .62))); line-height: 1; letter-spacing: .02em; }
+.tcard i { font-style: normal; visibility: hidden; } /* the untyped rest holds the width, so a centred line does not shift */
 .press-play { font-size: 1.3em; padding: .4em .8em; animation: blink 1.1s steps(1) infinite; text-shadow: inherit; }
 .press-play small { display: block; font-size: .5em; margin-top: .6em; }
-/* bottom padding: clear of the NIGHT VISION / SOUND chips (one row; two on phones) */
-.transport { position: absolute; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; justify-items: center; gap: .55em; padding: 3.5em var(--pad) calc(var(--pad) * .7 + 38px);
-  font-size: .7em; background: linear-gradient(rgba(3, 4, 12, 0), rgba(3, 4, 12, .62)); transition: opacity .35s; }
-.transport > * { width: min(100%, 44em); }
-.scrub { display: grid; grid-template-columns: auto 1fr auto; gap: .6em; align-items: center; }
-.track { position: relative; height: .95em; border: .12em solid currentColor; box-shadow: .07em .07em 0 var(--ol); cursor: pointer; touch-action: none; }
-.track .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: repeating-linear-gradient(90deg, var(--osdw) 0 .45em, transparent .45em .6em); }
-.track .marker { position: absolute; top: -.85em; left: 0; transform: translateX(-50%); }
-.buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: .3em .5em; }
+/* play: MENU top left, the film's info top right, the play bar at the bottom (its bottom padding clears the NIGHT
+   VISION / SOUND chips: one row; two on phones). All of it fades while the film runs (#screen.idle) */
+.transport { position: absolute; inset: 0; z-index: 20; pointer-events: none; font-size: .7em; transition: opacity .35s; }
+.transport::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 9em; background: linear-gradient(rgba(3, 4, 12, .55), rgba(3, 4, 12, 0)); }
+.transport > * { pointer-events: auto; }
+.tback { position: absolute; left: var(--pad); top: var(--pad); font-size: 1.6em; padding: .2em .45em; }
+.finfo { position: absolute; right: var(--pad); top: var(--pad); max-width: 58%; text-align: right; line-height: 1.35; pointer-events: none; }
+.finfo p { margin: 0; }
+.finfo .fi-title { font-size: 1.35em; margin-bottom: .15em; }
+.finfo .fi-k { opacity: .65; margin-right: .6em; }
+.tbar { position: absolute; left: 0; right: 0; bottom: 0; display: grid; justify-items: center; gap: .35em; padding: 3.5em var(--pad) calc(var(--pad) * .7 + 38px);
+  background: linear-gradient(rgba(3, 4, 12, 0), rgba(3, 4, 12, .62)); }
+/* the button row spans the seek bar: EXIT at its left end, ⏮ ⏯ ⏭ centred, the volume at its right end */
+.tctl { width: min(100%, 34em); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+.tbtns { grid-column: 2; display: flex; align-items: center; gap: .9em; }
+.texit { justify-self: start; }
+.texit .ic { width: 1.14em; }
+.tvol { justify-self: end; display: flex; align-items: center; gap: .25em; }
+.tmute { padding: .25em .3em; }
+.tmute .ic { width: 1.14em; }
+.vtrack { width: 4.5em; }
+.tplay { font-size: 1.7em; padding: .15em .45em; }
+.tskip { font-size: 1.15em; padding: .25em .4em; }
+.tplay .ic, .tskip .ic { width: .86em; }
+.scrub { width: min(100%, 34em); display: grid; grid-template-columns: auto 1fr auto; gap: .8em; align-items: center; }
+/* the seek bar + volume: a thin line in a tall, easy hit area; click or drag anywhere on it (the square is where you are) */
+:is(.track, .vtrack) { position: relative; height: 1.8em; cursor: pointer; touch-action: none; }
+:is(.track, .vtrack)::before, :is(.track, .vtrack) .fill { content: ""; position: absolute; left: 0; top: 50%; height: .32em; transform: translateY(-50%); }
+:is(.track, .vtrack)::before { right: 0; background: rgba(255, 255, 255, .28); }
+:is(.track, .vtrack) .fill { width: 0; background: var(--osdw); box-shadow: .07em .07em 0 var(--ol); }
+:is(.track, .vtrack) .fill::after { content: ""; position: absolute; right: -.45em; top: 50%; width: .9em; height: .9em; transform: translateY(-50%); background: var(--osdw); box-shadow: .07em .07em 0 var(--ol); }
 .tbtn { display: inline-flex; align-items: center; gap: .35em; padding: .15em .4em; text-shadow: inherit; letter-spacing: inherit; }
-.tbtn:hover, .tbtn.on { background: var(--hl); color: #10161a; text-shadow: none; }
-.tbtn:hover .ic, .tbtn.on .ic { filter: none; }
-.tbtn.fx b { font-weight: 400; }
-#screen.idle .transport { opacity: 0; pointer-events: none; }
+.tbtn:hover, .tbtn:focus-visible { background: var(--hl); color: #10161a; text-shadow: none; }
+.tbtn:hover .ic, .tbtn:focus-visible .ic { filter: none; }
+#screen.idle .transport { opacity: 0; }
+#screen.idle .transport, #screen.idle .transport > * { pointer-events: none; }
 #screen.idle { cursor: none; }
 
 /* pictures: memory index + clean full view */
@@ -281,7 +285,7 @@ dialog#legal .osd-item { width: auto; }
   .transport { font-size: .62em; }
 }
 @media (max-width: 560px) {
-  .transport { padding-bottom: calc(var(--pad) * .7 + 66px); }
+  .tbar { padding-bottom: calc(var(--pad) * .7 + 66px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

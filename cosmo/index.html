@@ -24,7 +24,11 @@
     <symbol id="i-down" viewBox="0 0 7 4"><path d="M0 0h7v1H0zM1 1h5v1H1zM2 2h3v1H2zM3 3h1v1H3z"/></symbol>
     <symbol id="i-left" viewBox="0 0 4 7"><path d="M3 0h1v7H3zM2 1h1v5H2zM1 2h1v3H1zM0 3h1v1H0z"/></symbol>
     <symbol id="i-right" viewBox="0 0 4 7"><path d="M0 0h1v7H0zM1 1h1v5H1zM2 2h1v3H2zM3 3h1v1H3z"/></symbol>
-    <symbol id="i-batt" viewBox="0 0 14 7"><path d="M0 0h12v1H0zM0 6h12v1H0zM0 0h1v7H0zM11 0h1v7h-1zM12 2h2v3h-2zM2 2h2v3H2zM5 2h2v3H5zM8 2h2v3H8z"/></symbol>
+    <symbol id="i-vol" viewBox="0 0 8 7"><path d="M0 2h2v3H0zM2 1h1v5H2zM3 0h1v7H3zM5 2h1v3H5zM7 1h1v5H7z"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 8 7"><path d="M0 2h2v3H0zM2 1h1v5H2zM3 0h1v7H3zM5 2h1v1H5zM7 2h1v1H7zM6 3h1v1H6zM5 4h1v1H5zM7 4h1v1H7z"/></symbol>
+    <symbol id="i-exit" viewBox="0 0 8 7"><path d="M0 0h3v1H0zM0 6h3v1H0zM0 1h1v5H0zM2 3h6v1H2zM6 2h1v3H6zM5 1h1v1H5zM5 5h1v1H5z"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 6 7"><path d="M0 0h1v7H0zM2 3h1v1H2zM3 2h1v3H3zM4 1h1v5H4zM5 0h1v7H5z"/></symbol>
+    <symbol id="i-next" viewBox="0 0 6 7"><path d="M0 0h1v7H0zM1 1h1v5H1zM2 2h1v3H2zM3 3h1v1H3zM5 0h1v7H5z"/></symbol>
     <symbol id="i-tape" viewBox="0 0 13 8"><path d="M0 0h13v1H0zM0 7h13v1H0zM0 0h1v8H0zM12 0h1v8h-1zM3 3h2v2H3zM8 3h2v2H8zM5 3h3v1H5z"/></symbol>
     <symbol id="i-eject" viewBox="0 0 7 7"><path d="M3 0h1v1H3zM2 1h3v1H2zM1 2h5v1H1zM0 3h7v1H0zM0 5h7v2H0z"/></symbol>
     <symbol id="i-ret" viewBox="0 0 7 6"><path d="M6 0h1v4H6zM0 3h7v1H0zM1 2h1v1H1zM2 1h1v1H2zM1 4h1v1H1zM2 5h1v1H2z"/></symbol>
@@ -44,12 +48,6 @@
 
   <div id="app" data-state="loading">
 
-    <!-- ACT 0 · loading -->
-    <div id="loader" role="status" aria-live="polite">
-      <div class="ldr-bar" aria-hidden="true"></div>
-      <p class="vcr ldr-txt">LOADING</p>
-    </div>
-
     <!-- the physical camcorder (WebGL) -->
     <canvas id="cam3d" aria-hidden="true"></canvas>
 
@@ -57,14 +55,14 @@
     <section id="vf" aria-label="Viewfinder">
       <div class="vf-scr">
         <video id="vf-video" muted playsinline loop preload="auto" poster="assets/intro.jpg" aria-hidden="true"></video>
-        <div class="vf-boot vcr" aria-live="polite"></div>
+        <div class="vf-boot vcr"><p>cosmo.sol</p><p>productions</p></div> <!-- = CREATOR.boot, in the page so it shows before the scripts load -->
         <div class="vf-osd vcr" aria-hidden="true">
-          <span class="vf-batt"><svg class="ic ic-batt"><use href="#i-batt"/></svg>60min</span>
+          <span class="vf-batt"><svg class="ic ic-batt" viewBox="0 0 14 7"><path d="M0 0h12v1H0zM0 6h12v1H0zM0 0h1v7H0zM11 0h1v7h-1zM12 2h2v3h-2z"/><path class="bar" d="M2 2h2v3H2z"/><path class="bar" d="M5 2h2v3H5z"/><path class="bar" d="M8 2h2v3H8z"/></svg><span class="vf-pct">60min</span></span>
           <svg class="ic ic-tape"><use href="#i-tape"/></svg>
           <span class="vf-stby">STBY</span>
           <span class="vf-count">0:00:00</span>
         </div>
-        <button id="startstop" class="vf-prompt vcr" type="button" aria-label="Start: leave the viewfinder">PRESS START/STOP</button>
+        <button id="startstop" class="vf-prompt vcr" type="button" aria-label="Start: leave the viewfinder">PRESS TO START</button>
       </div>
       <div class="vf-eye" aria-hidden="true"></div>
     </section>
@@ -99,26 +97,31 @@
       <div id="page-play" class="page vcr" hidden>
         <!-- the film's title card: written in left to right on the blue screen before the camera moves in -->
         <div class="tcard" aria-live="polite" hidden>
-          <p class="tc-meta"></p>
           <p class="tc-title"></p>
         </div>
         <button id="press-play" class="press-play" type="button" hidden><svg class="ic ic-play"><use href="#i-play"/></svg> PRESS PLAY</button>
-        <div class="transport" role="group" aria-label="Tape transport">
-          <div class="scrub">
-            <span id="o-count">0:00:00</span>
-            <div class="track" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-              <svg class="ic ic-down marker"><use href="#i-down"/></svg>
-              <div class="fill"></div>
+        <!-- while a film plays: MENU top left, the film's info top right, the play bar at the bottom; all fade together -->
+        <div class="transport" role="group" aria-label="Playback" hidden>
+          <button type="button" class="tbtn tback" data-act="menu" aria-label="Back to the menu, the film keeps playing"><svg class="ic ic-left"><use href="#i-left"/></svg> MENU</button>
+          <div class="finfo"></div>
+          <div class="tbar">
+            <div class="tctl">
+              <button type="button" class="tbtn texit" data-act="exit" aria-label="Exit: stop the film, back to the menu"><svg class="ic ic-exit"><use href="#i-exit"/></svg> EXIT</button>
+              <div class="tbtns">
+                <button type="button" class="tbtn tskip" data-act="prev" aria-label="Previous film"><svg class="ic ic-prev"><use href="#i-prev"/></svg></button>
+                <button type="button" class="tbtn tplay" data-act="play" aria-label="Pause"><svg class="ic ic-pause"><use href="#i-pause"/></svg></button>
+                <button type="button" class="tbtn tskip" data-act="next" aria-label="Next film"><svg class="ic ic-next"><use href="#i-next"/></svg></button>
+              </div>
+              <div class="tvol">
+                <button type="button" class="tbtn tmute" data-act="mute" aria-label="Mute"><svg class="ic ic-vol"><use href="#i-vol"/></svg></button>
+                <div class="vtrack" role="slider" tabindex="0" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="fill"></div></div>
+              </div>
             </div>
-            <span id="o-dur">0:00:00</span>
-          </div>
-          <div class="buttons">
-            <button type="button" class="tbtn" data-act="rew" aria-label="Rewind"><svg class="ic ic-rew"><use href="#i-rew"/></svg><span>REW</span></button>
-            <button type="button" class="tbtn" data-act="play" aria-label="Play or still"><svg class="ic ic-play"><use href="#i-play"/></svg><span>PLAY</span></button>
-            <button type="button" class="tbtn" data-act="ff" aria-label="Fast forward"><svg class="ic ic-ff"><use href="#i-ff"/></svg><span>FF</span></button>
-            <button type="button" class="tbtn" data-act="stop" aria-label="Stop"><svg class="ic ic-stop"><use href="#i-stop"/></svg><span>STOP</span></button>
-            <button type="button" class="tbtn" data-act="menu" aria-label="Back to the menu, the film keeps playing">MENU</button>
-            <button type="button" class="tbtn fx" data-act="fx" aria-label="Tape effect strength"><span>TAPE FX:</span><b id="fx-label">LIGHT</b></button>
+            <div class="scrub">
+              <span id="o-count">0:00:00</span>
+              <div class="track" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill"></div></div>
+              <span id="o-dur">0:00:00</span>
+            </div>
           </div>
         </div>
       </div>

@@ -27,6 +27,7 @@ npx http-server -p 8080      # from this folder → http://localhost:8080/
 - `SECTIONS`: the menu's icon column (MUSIC VIDEO / COMMERCIAL / PERSONAL / UPCYCLING / PICTURES / ETC).
   `icon` must exist in index.html (`#i-…`).
 - `TAPES`: one per film: `id, section, title, client, year, role, src, poster, dur, note`.
+- `info` on a tape (optional): the lines top right while it plays, label → value in order, e.g. `{ ARTIST: '…', CLIENT: '…', DATE: '…' }`.
 - `PICTURES`: stills for PICTURES (shown clean, no tape artefacts). Currently the film posters as placeholders.
 
 Add a film: encode it small (tape only resolves ~240 lines, so the longest side at 640 px is plenty) with a
@@ -51,7 +52,7 @@ tape chain can't read cross-origin video. YouTube/Vimeo links can't go through t
 |---|---|
 | Intro | click / tap anywhere, Enter / Space / S |
 | Menu | ▲▼ in a column, ◀ ▶ switch icons ↔ list, Enter / click / tap = play, or open / close a client folder |
-| Film (moved in) | click the picture / MENU / Esc = back out (keeps playing); on a phone a tap shows / hides the play bar, MENU backs out. Space/K play·still, → / L FF, ← / J REW, S / STOP = stop, F tape FX (LIGHT / HEAVY / CLEAN), scrub bar |
+| Film (moved in) | plays clean (no tape effects). ⏮ ⏭ beside play/pause = previous / next film (tapes.js order, wraps). Speaker + volume slider at the right (↑ / ↓ = volume). EXIT at the left = stop the film, back to the menu. MENU (top left) / click the picture / Esc = back out (keeps playing); on a phone a tap shows / hides the controls. Play/pause button or Space/K, seek bar (click or drag), → / L and ← / J = 5 s. The film's `info` shows top right. Controls + info fade after ~3 s, come back on mouse move / tap. End of the film = back to the menu |
 | Pictures | ◀ ▶, Enter opens, Esc = index → back out |
 | Anywhere | M mute, N night vision (UI only: yellow → green, text + blue field → pink) |
 
@@ -63,7 +64,7 @@ Share links: `…/#/tape/03`, `#/pictures`, `#/about`, `#/menu/commercial`, `#/c
 |---|---|
 | `app.js` | state machine (vf → deck ⇄ moving ⇄ zoom), LCD pinning, menu, play, pictures, routing |
 | `camcorder.js` | the camcorder = cut-out photo `assets/camcorder.png` on a 2D canvas (screen opening = where `#screen` is pinned), the one camera move (in/out) |
-| `vhs.js` | the tape: one WebGL pass (YIQ luma/chroma split, chroma smear+delay, ringing, TBC wobble, tracking, head-switch, dropouts, snow/V-roll, STILL/FF/REW) |
+| `vhs.js` | the tape: one WebGL pass (YIQ luma/chroma split, chroma smear+delay, ringing, TBC wobble, snow; menu + previews only, films play clean) |
 | `sfx.js` | every sound synthesized in WebAudio + the tape-audio chain (wow/flutter, band-limit, hiss) |
 | `tapes.js` | all content |
 | `vendor/` | Three.js 0.170.0 (MIT), vendored, so no CDN requests |
@@ -73,7 +74,7 @@ with a CSS `matrix3d` homography every frame (`quadMatrix` in app.js); at rest i
 on-screen size so text stays crisp, during the camera move it only scales. The screen CSS uses container
 units (`cqw/cqh`), so the pages scale with the LCD.
 
-No build step, no cookies, no external requests (localStorage only: mute, FX level).
+No build step, no cookies, no external requests (localStorage only: mute, night vision).
 `prefers-reduced-motion` skips the camera move and the rolling noise.
 
 ## Credits / placeholders

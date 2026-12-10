@@ -13,7 +13,7 @@ precision highp float;
 uniform sampler2D uTex;
 uniform vec2 uRes;
 uniform vec4 uRect;      // picture rect in screen uv: xy origin, zw size
-uniform float uTime, uFx, uTrack, uSignal, uRoll, uMode, uDir, uTint, uHas, uPost, uDrop;
+uniform float uTime, uFx, uTrack, uSignal, uRoll, uMode, uDir, uTint, uHas, uPost;
 uniform vec3 uBlue;
 varying vec2 vUv;
 
@@ -43,11 +43,9 @@ void main() {
     uv.y += (step(.5, h12(vec2(floor(t * 9.), 1.))) - .5) * 3. / LINES * max(fx, .35);
   float line = floor(uv.y * LINES);
 
-  // time-base error: slow wander + per-line jitter, flagging at the top
+  // time-base error: slow wander + per-line jitter (no flagging at the top: it bent the top rows of 9:16 films, Liam)
   float wob = (vn(line * .07 + t * 2.3) - .5) * .0022 * fx;
   wob += (h12(vec2(line, frame)) - .5) * .0008 * fx;
-  float top = smoothstep(.045, 0., 1. - uv.y);
-  wob += top * top * .02 * fx;
 
   // tracking band rolling down the frame
   float bandY = 1. - fract(t * .055 + .37);
@@ -64,9 +62,7 @@ void main() {
     wob += scan * (h12(vec2(line, frame + 9.)) - .5) * .08;
   }
 
-  // head-switching: torn band in the bottom ~11 lines
-  float hs = step(uv.y, 11. / LINES) * step(.001, fx);
-  wob += hs * (.012 + .03 * h12(vec2(line, floor(t * 15.))));
+  // (no head-switching band at the bottom: Liam read it as a broken line)
   wob += (1. - uSignal) * (h12(vec2(line, frame + 5.)) - .5) * .05;
 
   vec2 s = vec2(uv.x + wob, uv.y);
@@ -95,12 +91,7 @@ void main() {
     iq *= mix(1., .86, fx);
     Y += (h12(tp + frame * vec2(.37, .71)) - .5) * .07 * fx;  // luma grain at tape resolution
 
-    // dropouts: rare white streaks (uDrop 0: none, e.g. under the menu)
-    float dz = h12(vec2(line, floor(t * 20.)));
-    if (uDrop > 0. && dz > .9975 - band * .05) {
-      float sx = h12(vec2(line + 3., floor(t * 20.)));
-      Y += smoothstep(.02 + .1 * h12(vec2(line, 4.)), 0., abs(s.x - sx)) * .7 * uDrop;
-    }
+    // (no dropouts: Liam wants no white streaks popping up)
     col = yiq(Y, iq);
     // per-channel clip: red blows first (orange → yellow → white), lifted blacks
     col = mix(col, min(col * vec3(1.18, 1.09, 1.03), 1.), smoothstep(.5, .95, col) * fx);
@@ -110,7 +101,6 @@ void main() {
   float bn = h12(vec2(floor(gl_FragCoord.x / (cell * 3.)), line + frame));
   col = mix(col, vec3(bn), band * .55 * step(.55, bn));
   col = mix(col, vec3(bn * .9), scan * .8);
-  col = mix(col, col * .55 + bn * .3, hs * .8);
 
   // no signal → snow, horizontally streaky
   float snow = mix(h12(tp + vec2(frame * 13.1, frame * 7.7)), h12(vec2(tp.y, frame)), .35);
@@ -143,8 +133,8 @@ export class VHS {
     tex.generateMipmaps = false;
     this.u = {
       uTex: { value: tex }, uRes: { value: new THREE.Vector2(1, 1) }, uRect: { value: new THREE.Vector4(0, 0, 1, 1) },
-      uTime: { value: 0 }, uFx: { value: 0.45 }, uTrack: { value: 0.08 }, uSignal: { value: 1 }, uRoll: { value: 0 },
-      uMode: { value: 0 }, uDir: { value: 1 }, uTint: { value: 1 }, uHas: { value: 0 }, uPost: { value: 1 }, uDrop: { value: 1 },
+      uTime: { value: 0 }, uFx: { value: 0.45 }, uTrack: { value: 0 }, uSignal: { value: 1 }, uRoll: { value: 0 },
+      uMode: { value: 0 }, uDir: { value: 1 }, uTint: { value: 1 }, uHas: { value: 0 }, uPost: { value: 1 },
       uBlue: { value: new THREE.Vector3() },
     };
     this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2),
@@ -153,7 +143,7 @@ export class VHS {
     this.fit = 'cover';
     this.hasVideo = false;
     this.running = false;
-    this.base = { fx: 0.45, track: 0.08 };
+    this.base = { fx: 0.45, track: 0 };
     this.gen = 0;
     this.resize();
     window.addEventListener('resize', () => this.resize());
