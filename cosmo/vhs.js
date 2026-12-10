@@ -13,7 +13,7 @@ precision highp float;
 uniform sampler2D uTex;
 uniform vec2 uRes;
 uniform vec4 uRect;      // picture rect in screen uv: xy origin, zw size
-uniform float uTime, uFx, uTrack, uSignal, uRoll, uMode, uDir, uTint, uHas, uPost;
+uniform float uTime, uFx, uTrack, uSignal, uRoll, uMode, uDir, uTint, uHas, uPost, uDrop;
 uniform vec3 uBlue;
 varying vec2 vUv;
 
@@ -95,11 +95,11 @@ void main() {
     iq *= mix(1., .86, fx);
     Y += (h12(tp + frame * vec2(.37, .71)) - .5) * .07 * fx;  // luma grain at tape resolution
 
-    // dropouts: rare white streaks
+    // dropouts: rare white streaks (uDrop 0: none, e.g. under the menu)
     float dz = h12(vec2(line, floor(t * 20.)));
-    if (dz > .9975 - band * .05) {
+    if (uDrop > 0. && dz > .9975 - band * .05) {
       float sx = h12(vec2(line + 3., floor(t * 20.)));
-      Y += smoothstep(.02 + .1 * h12(vec2(line, 4.)), 0., abs(s.x - sx)) * .7;
+      Y += smoothstep(.02 + .1 * h12(vec2(line, 4.)), 0., abs(s.x - sx)) * .7 * uDrop;
     }
     col = yiq(Y, iq);
     // per-channel clip: red blows first (orange → yellow → white), lifted blacks
@@ -144,7 +144,7 @@ export class VHS {
     this.u = {
       uTex: { value: tex }, uRes: { value: new THREE.Vector2(1, 1) }, uRect: { value: new THREE.Vector4(0, 0, 1, 1) },
       uTime: { value: 0 }, uFx: { value: 0.45 }, uTrack: { value: 0.08 }, uSignal: { value: 1 }, uRoll: { value: 0 },
-      uMode: { value: 0 }, uDir: { value: 1 }, uTint: { value: 1 }, uHas: { value: 0 }, uPost: { value: 1 },
+      uMode: { value: 0 }, uDir: { value: 1 }, uTint: { value: 1 }, uHas: { value: 0 }, uPost: { value: 1 }, uDrop: { value: 1 },
       uBlue: { value: new THREE.Vector3() },
     };
     this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2),

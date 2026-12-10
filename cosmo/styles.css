@@ -60,6 +60,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 /* leaving: the overlays fade first so nothing squashes while the picture shrinks into the LCD */
 #app[data-state="out"] :is(.vf-boot, .vf-osd, .vf-prompt, .vf-eye) { opacity: 0; animation: none; transition: opacity .25s ease-out; }
 #app[data-state="out"] .vf-scr::after { opacity: 0; transition: opacity .4s ease-out; }
+#app[data-state="out"] .vf-scr { background: #030202; } /* never blue on the way out (Liam) */
 /* soft edges while it rides the LCD out: --feather is set 0% → 3% per frame by exitViewfinder (app.js) */
 @property --feather { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
 #app[data-state="out"] .vf-scr {
@@ -125,14 +126,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   background-size: 3px 3px; mix-blend-mode: multiply; }
 .lcd-grid::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 45%, rgba(255, 255, 255, .05), transparent 55%, rgba(0, 0, 30, .22) 100%); }
 
-/* corner readouts (full-screen only) */
-#osd .c { position: absolute; z-index: 20; display: flex; flex-direction: column; gap: .15em; transition: opacity .3s steps(3); }
-#osd .tl { top: var(--pad); left: var(--pad); }
-#osd .tr { top: var(--pad); right: var(--pad); align-items: flex-end; flex-direction: row; gap: .6em; }
-#osd .bl { bottom: var(--pad); left: var(--pad); }
-#osd .br { bottom: calc(var(--pad) + 1.9em); right: var(--pad); align-items: flex-end; }
-#o-mode { display: inline-flex; gap: .35em; align-items: center; }
-#screen:not([data-page="play"]) #osd { display: none; }
+/* moved in on a film: just the film, no LCD grid over it */
+.lcd-grid { transition: opacity .3s; }
+#app[data-state="zoom"] #screen[data-page="play"] .lcd-grid { opacity: 0; }
 
 .page { position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; }
 .safe { width: min(var(--safe-w), 100%); padding: calc(var(--pad) + 2.2em) calc(var(--pad) + .6em); }
@@ -184,6 +180,25 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .m-end { grid-column: 1 / -1; margin: 0; padding-left: 2.5em; font-size: .85em; }
 .m-stby { position: absolute; top: 7%; right: 5%; margin: 0; color: var(--stby); }
 
+/* home: the blue screen the intro lands on, MENU in yellow, nothing else (Liam). While the picture rides onto the LCD
+   it's dark (.dark, app.js), so the picture's soft edges never show blue; it turns blue as the picture dissolves */
+#page-home { background: var(--blue); }
+#page-home.dark { background: #030202; }
+#page-home.dark .home-menu { visibility: hidden; }
+.home-menu { padding: .2em .4em; font-size: 2em; letter-spacing: .12em; color: var(--yel); text-shadow: inherit; }
+.home-menu:focus-visible { outline-offset: .1em; }
+
+/* phones: the LCD stands upright (9:16). The menu panel spans it, a bit larger type, no year/length beside the
+   highlighted film (the title card has them), stills two to a row */
+@container (orientation: portrait) {
+  .page { --osd: clamp(12px, calc(100cqw / 19), 28px); }
+  .m-panel { left: 4%; right: 4%; width: auto; top: 9%; bottom: 4%; }
+  .m-items .selected .val { display: none; }
+  .m-stby { top: 3%; right: 4%; }
+  .pic-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tcard { padding: 0 7%; }
+}
+
 /* about: the boot-card look, yellow on blue */
 .about { display: grid; justify-items: center; gap: .9em; text-align: center; padding: var(--pad); }
 .about-lines { color: var(--yel); min-height: 9.2em; line-height: 1.2; text-transform: none; }
@@ -192,21 +207,31 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .about-cta { margin: 0; font-size: .8em; }
 .about-cta a { color: var(--osdw); }
 
-/* play */
-.loadbox { display: grid; justify-items: center; gap: .6em; }
-.loadbox p { margin: 0; letter-spacing: .2em; }
-.ldr-bar.on-blue { width: min(64cqw, 9.5em * 1.9); height: 1.5em; }
+/* play: the title card, a camcorder title generator. A white block cursor runs left to right one character at a time,
+   each letter drops in behind it with a tape-wobble chroma split, then the meta line types under it. --n = characters,
+   --d = per character (set in app.js); the size fits the longest title on one line (the font advances ~.59em) */
+.tcard { position: absolute; inset: 0; display: grid; align-content: center; justify-items: start; gap: .55em; padding: 0 8%; pointer-events: none; }
+.tcard p { margin: 0; white-space: nowrap; }
+.tc-title { position: relative; color: var(--title); font-size: min(3.4em, calc(84cqw / (var(--n) * .62))); line-height: 1; letter-spacing: .02em;
+  text-shadow: 0 .05em 0 var(--ol), .05em 0 0 var(--ol), .05em .05em 0 var(--ol), .08em .08em 0 var(--ol), 0 -.025em 0 var(--ol), -.025em 0 0 var(--ol); }
+.tc-title i { font-style: normal; display: inline-block; white-space: pre; animation: cg-in calc(var(--d) * 4) steps(4) calc(var(--i) * var(--d)) both; }
+@keyframes cg-in {
+  0% { opacity: 0; transform: translateX(-.35em) skewX(-24deg); text-shadow: -.22em 0 0 #ff2a6a, .22em 0 0 #2affe8; }
+  50% { opacity: 1; color: #fff; transform: translateX(.08em) skewX(10deg); text-shadow: -.08em 0 0 #ff2a6a, .08em 0 0 #2affe8; }
+}
+.tc-title::after { content: ""; position: absolute; top: -.04em; bottom: -.04em; left: 0; width: .6em; background: var(--osdw); box-shadow: .08em .08em 0 var(--ol);
+  animation: cg-run calc(var(--n) * var(--d)) steps(var(--n)) both, blink .5s steps(1) calc(var(--n) * var(--d)) 3, cg-off 0s calc(var(--n) * var(--d) + 1.5s) forwards; }
+@keyframes cg-run { to { left: 100%; } }
+@keyframes cg-off { to { visibility: hidden; } }
+.tc-meta { color: var(--osdw); font-size: .8em; letter-spacing: .22em; min-height: 1.15em; }
+.nv .tc-meta { color: var(--yel); } /* night vision: the card all green on the pink, cursor too */
+.nv .tc-title::after { background: var(--yel); }
 .press-play { font-size: 1.3em; padding: .4em .8em; animation: blink 1.1s steps(1) infinite; text-shadow: inherit; }
 .press-play small { display: block; font-size: .5em; margin-top: .6em; }
-.supertitle { position: absolute; left: 0; right: 0; bottom: 30%; text-align: center; pointer-events: none; padding: 0 var(--pad); }
-.supertitle p { margin: 0; }
-.st-title { color: var(--title); font-size: clamp(28px, calc(var(--safe-w) / 13), 96px); line-height: 1; letter-spacing: .02em;
-  text-shadow: 0 .05em 0 var(--ol), .05em 0 0 var(--ol), .05em .05em 0 var(--ol), .08em .08em 0 var(--ol), 0 -.025em 0 var(--ol), -.025em 0 0 var(--ol); }
-.st-meta { margin-top: .5em !important; }
-.st-role { font-size: .75em; margin-top: .2em !important; }
-.st-note { font-size: .45em; margin-top: 1.2em !important; opacity: .8; }
-
-.transport { position: absolute; left: 50%; bottom: calc(var(--pad) + 3.2em); transform: translateX(-50%); width: min(var(--safe-w), 100cqw - 2 * var(--pad)); max-width: 32em; display: grid; gap: .5em; font-size: .78em; transition: opacity .3s steps(3); }
+/* bottom padding: clear of the NIGHT VISION / SOUND chips (one row; two on phones) */
+.transport { position: absolute; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; justify-items: center; gap: .55em; padding: 3.5em var(--pad) calc(var(--pad) * .7 + 38px);
+  font-size: .7em; background: linear-gradient(rgba(3, 4, 12, 0), rgba(3, 4, 12, .62)); transition: opacity .35s; }
+.transport > * { width: min(100%, 44em); }
 .scrub { display: grid; grid-template-columns: auto 1fr auto; gap: .6em; align-items: center; }
 .track { position: relative; height: .95em; border: .12em solid currentColor; box-shadow: .07em .07em 0 var(--ol); cursor: pointer; touch-action: none; }
 .track .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: repeating-linear-gradient(90deg, var(--osdw) 0 .45em, transparent .45em .6em); }
@@ -216,10 +241,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .tbtn:hover, .tbtn.on { background: var(--hl); color: #10161a; text-shadow: none; }
 .tbtn:hover .ic, .tbtn.on .ic { filter: none; }
 .tbtn.fx b { font-weight: 400; }
-#screen.idle #osd .c, #screen.idle .transport { opacity: 0; pointer-events: none; }
+#screen.idle .transport { opacity: 0; pointer-events: none; }
 #screen.idle { cursor: none; }
-.flash { animation: flash .5s steps(2) 1; }
-@keyframes flash { 0% { opacity: 0; } 40% { opacity: 1; filter: brightness(2); } }
 
 /* pictures: memory index + clean full view */
 .pic-index { position: absolute; left: 8%; right: 8%; top: calc(var(--pad) + 2em); bottom: calc(var(--pad) + 3em); display: grid; grid-template-rows: auto minmax(0, 1fr); }
@@ -246,6 +269,7 @@ dialog#legal .osd-item { width: auto; }
 .chip { position: absolute; z-index: 40; right: var(--pad); bottom: calc(var(--pad) * .7); font-size: clamp(11px, 1.2vw, 14px); padding: .35em .5em; opacity: .85; }
 .chip:hover { opacity: 1; }
 #app[data-state="loading"] .chip { display: none; }
+#app:has(#screen.idle) .chip { opacity: 0; pointer-events: none; transition: opacity .35s; } /* watching: nothing but the film */
 #nv { right: calc(var(--pad) + 8.2em); }
 @media (max-width: 560px) { #nv { right: var(--pad); bottom: calc(var(--pad) * .7 + 2.3em); } } /* phones: above SOUND, clear of the legal line */
 /* night vision: the UI only. Yellow → green, white text + the blue OSD field → pink (the films keep their colours) */
@@ -254,8 +278,10 @@ dialog#legal .osd-item { width: auto; }
 
 @media (max-width: 640px) {
   .legal { font-size: 9px; letter-spacing: .16em; }
-  .transport { font-size: .7em; bottom: calc(var(--pad) + 3.6em); }
-  .supertitle { bottom: 38%; }
+  .transport { font-size: .62em; }
+}
+@media (max-width: 560px) {
+  .transport { padding-bottom: calc(var(--pad) * .7 + 66px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

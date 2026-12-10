@@ -79,11 +79,9 @@
       <canvas id="vhs" aria-hidden="true"></canvas>
       <video id="tape" playsinline preload="metadata" aria-hidden="true"></video>
 
-      <div id="osd" class="vcr" aria-hidden="true">
-        <div class="c tl"><span id="o-mode"></span></div>
-        <div class="c tr"><svg class="ic ic-batt" aria-hidden="true"><use href="#i-batt"/></svg><span id="o-count">0:00:00</span></div>
-        <div class="c bl"><span id="o-date"></span><span id="o-time"></span></div>
-        <div class="c br"><span id="o-speed">SP</span></div>
+      <!-- home: where the intro lands, MENU in yellow on the blue screen -->
+      <div id="page-home" class="page vcr" hidden>
+        <button id="home-menu" class="home-menu" type="button">MENU</button>
       </div>
 
       <div id="page-menu" class="page sony vcr" hidden>
@@ -99,25 +97,20 @@
       </div>
 
       <div id="page-play" class="page vcr" hidden>
-        <div class="loadbox" hidden>
-          <div class="ldr-bar on-blue" aria-hidden="true"></div>
-          <p>LOADING</p>
+        <!-- the film's title card: written in left to right on the blue screen before the camera moves in -->
+        <div class="tcard" aria-live="polite" hidden>
+          <p class="tc-meta"></p>
+          <p class="tc-title"></p>
         </div>
         <button id="press-play" class="press-play" type="button" hidden><svg class="ic ic-play"><use href="#i-play"/></svg> PRESS PLAY</button>
-        <div class="supertitle" aria-live="polite" hidden>
-          <p class="st-title"></p>
-          <p class="st-meta"></p>
-          <p class="st-role"></p>
-          <p class="st-note"></p>
-        </div>
         <div class="transport" role="group" aria-label="Tape transport">
           <div class="scrub">
-            <span>BEGIN</span>
+            <span id="o-count">0:00:00</span>
             <div class="track" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
               <svg class="ic ic-down marker"><use href="#i-down"/></svg>
               <div class="fill"></div>
             </div>
-            <span>END</span>
+            <span id="o-dur">0:00:00</span>
           </div>
           <div class="buttons">
             <button type="button" class="tbtn" data-act="rew" aria-label="Rewind"><svg class="ic ic-rew"><use href="#i-rew"/></svg><span>REW</span></button>

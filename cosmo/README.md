@@ -3,9 +3,12 @@
 A video portfolio that *is* a late-90s Handycam-style camcorder (homage: no real brand, logo or model
 number). The intro film loops near full-screen, framed like a viewfinder, with the yellow pixel title
 "cosmo.sol / productions". A click pulls back out of the picture with the camcorder already around it, into the operator's view:
-the flip-out LCD square-on (left of centre on wide windows, the silver body with its buttons on the right), a camcorder-style MENU on it (sections in the icon
-column, their films in the list). Pick a film: it starts on the LCD and the camera moves in until the screen
-fills the window. Click the picture: the camera moves back out, the film keeps playing under the menu.
+the flip-out LCD square-on (left of centre on wide windows, the silver body with its buttons on the right), blue with
+MENU in yellow for a moment, then a camcorder-style MENU (sections in the icon column, their films in the list). Pick a
+film: its title card writes itself in on the blue LCD, then the camera moves in until the screen fills the window and
+the film starts, with only a play bar that hides while you watch. Click the picture: the camera moves back out, the
+film keeps playing under the menu. On a phone (portrait) the camcorder is turned on its side: the screen stands
+upright and the body lies along the bottom.
 Design spec + research: `BRIEF.md` (v2.x sections at the end).
 
 ## Run locally
@@ -48,7 +51,7 @@ tape chain can't read cross-origin video. YouTube/Vimeo links can't go through t
 |---|---|
 | Intro | click / tap anywhere, Enter / Space / S |
 | Menu | ▲▼ in a column, ◀ ▶ switch icons ↔ list, Enter / click / tap = play, or open / close a client folder |
-| Film (moved in) | click the picture / MENU / Esc = back out (keeps playing). Space/K play·still, → / L FF, ← / J REW, S / STOP = stop, F tape FX (LIGHT / HEAVY / CLEAN), scrub bar |
+| Film (moved in) | click the picture / MENU / Esc = back out (keeps playing); on a phone a tap shows / hides the play bar, MENU backs out. Space/K play·still, → / L FF, ← / J REW, S / STOP = stop, F tape FX (LIGHT / HEAVY / CLEAN), scrub bar |
 | Pictures | ◀ ▶, Enter opens, Esc = index → back out |
 | Anywhere | M mute, N night vision (UI only: yellow → green, text + blue field → pink) |
 

@@ -318,3 +318,41 @@ with warm out-of-focus ring reflections.
   edge, and the panel has no background above the icon column (that corner is cut out, the picture shows through):
   `.m-panel`'s background is two rects instead of one. Films inside a client folder are marked with a 2×2-pixel dot
   (`#i-dot`) instead of the └ branch.
+
+### v2.9 — bigger screen, home screen, title card, clean playback (2026-12-10, Liam)
+
+- Bezel cut down to ~32 px on every side, the top edge just below the screws (Liam: "screen bigger … every side
+  even"): `squeeze()` in camcorder.js takes a band out of each side between the rim (8 px, kept, so the photo's own
+  edge and corners stay) and the screen's lip, per row for left/right, then per column for top/bottom, following the
+  measured edges (the top/bottom slant a little and the top-right corner is a wide curve, so a straight crop would
+  have notched it). `BAND` = px taken out per side (l 59, r 60, t 25, b 32, tuned so all four read the same on
+  screen); the opening doesn't move, `PANEL`/`MR`/`GAP` follow. The monitor casts a soft shadow onto the body only
+  (`SHADE`, baked once with shadowBlur, drawn source-atop over the body) — the monitor-to-body step was too harsh.
+- Intro → camcorder: no blue edges. The black around the picture now lifts only once the picture sits on the LCD
+  (400 ms): before, the zoomed-in screen showed in the gap between the inset picture and the window edge. The
+  picture's own box is dark on the way out. It lands on a new **home** page: blue, MENU in yellow, nothing else
+  (first grey with a grey button + icon, then Liam: blue, just the yellow text). The home page stays dark under the
+  picture (`.dark`) until the dissolve, so its soft edges never show blue; it holds ~1.4 s (`HOME_HOLD`), then the menu types itself in (a click or Enter goes on at once).
+  Deep links still go straight to their page.
+- Picking a film: the menu goes, the screen holds still and its **title card** writes itself in on the blue field —
+  a white block cursor runs left to right one character at a time, each letter drops in behind it with a tape-wobble
+  chroma split, the cursor blinks, then the meta line types (section · year · length). Then the camera moves in and
+  the film starts (static + lock as before). Night vision: pink field, all text and the cursor green.
+- Playing: no corner readouts (mode / battery / counter / date / SP), no big title over the film, no LCD grid — just
+  the film and a play bar docked at the bottom on a soft scrim (counter · scrub · length, then the transport). It and
+  the NIGHT VISION / SOUND chips hide 2.8 s into playback; a mouse move brings them back, on a phone a tap shows / hides
+  them (MENU in the bar backs out).
+- Menu preview: no white dropout streaks behind the menu (`uDrop` 0 off the play page) and no glitch burst when the
+  highlighted film changes. The film itself keeps its dropouts (TAPE FX).
+- Body above/below the trimmed monitor (Liam: "weirdly cut off"): the photo's body was cut along the old monitor's
+  outline, which now showed as a hook on the housing and a sliver of hinge. Its left side fades in from behind the
+  monitor instead (`BODY_FADE`, photo x 745→805, baked into `body`; `bodyRaw` keeps the hinge). On wide windows the
+  body slides out only until its hinge meets the trimmed monitor (`GAP_MIN` = `BAND.r`); between that and `FADE_ON`
+  draw() crossfades the two, so the hinge shows beside the monitor there and nothing gaps.
+- **Phones (portrait windows):** the camcorder is turned a quarter clockwise (`view.rot`, one canvas rotate in draw):
+  the screen stands upright, 9:16, the body lies on the floor below it and runs off the bottom (it slides out as
+  needed to get there). `screenQuad()` returns the upright opening, so #screen is laid out tall and its content stays
+  upright. Inside a tall LCD (`@container (orientation: portrait)`): the menu panel spans the screen, type a bit
+  larger, no year/length box beside the highlighted film, stills two to a row; previews and the film under the menu
+  fill it (`cover`), playback shows the film whole (`contain`) as before.
+- The play bar sits above the NIGHT VISION / SOUND chips (on phones the NV chip had covered its MENU button).
